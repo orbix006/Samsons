@@ -69,3 +69,4 @@ A full-stack Music Academy platform built with **Next.js (App Router)**, **TypeS
 - `src/hooks/`, `src/types/`, `src/constants/` — Client hooks, TypeScript domain types, and shared constants
 - `public/` — Static media (`images/hero`, `images/about`, `images/classes`, `images/studio`), `icons/`, and `fonts/`
 - `supabase/types/` — Generated Supabase database types (`database.types.ts`)
+Samsons - Production Deployment
