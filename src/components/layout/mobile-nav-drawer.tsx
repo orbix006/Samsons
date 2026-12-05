@@ -119,10 +119,10 @@ export function MobileNavDrawer({
                         prefersReducedMotion
                           ? { duration: 0.01 }
                           : {
-                              duration: 0.26,
-                              delay: 0.06 + index * 0.05,
-                              ease: "easeOut",
-                            }
+                            duration: 0.26,
+                            delay: 0.06 + index * 0.05,
+                            ease: "easeOut",
+                          }
                       }
                     >
                       <button

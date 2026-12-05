@@ -1,9 +1,11 @@
 import { Mail, Phone } from "lucide-react";
 import { BackgroundImageSlider, Eyebrow, type BackgroundSlide } from "@/components/ui";
 import { ContactEnquiryForm } from "@/components/forms/contact-enquiry-form";
-import { siteConfig } from "@/lib/config/site";
 import { buildAllowedInstruments } from "@/lib/schemas/contact";
-import { getActiveMusicClasses } from "@/lib/supabase/queries";
+import {
+  getActiveMusicClasses,
+  getPublicSiteSettings,
+} from "@/lib/supabase/queries";
 import { buildTelHref } from "@/lib/utils/format";
 
 const CONTACT_BACKGROUND_SLIDES: readonly BackgroundSlide[] = [
@@ -26,13 +28,16 @@ const CONTACT_BACKGROUND_SLIDES: readonly BackgroundSlide[] = [
 ] as const;
 
 export async function ContactSection() {
-  const classes = await getActiveMusicClasses();
+  const [classes, settings] = await Promise.all([
+    getActiveMusicClasses(),
+    getPublicSiteSettings(),
+  ]);
   const instrumentOptions = buildAllowedInstruments(
     classes.map((item) => item.name),
   );
 
-  const phoneDisplay = siteConfig.contact.phone;
-  const emailDisplay = siteConfig.contact.email;
+  const phoneDisplay = settings.phone;
+  const emailDisplay = settings.email;
   const phoneHref = buildTelHref(phoneDisplay);
   const emailHref = emailDisplay ? `mailto:${emailDisplay}` : null;
 

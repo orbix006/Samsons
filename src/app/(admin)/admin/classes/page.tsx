@@ -1,14 +1,27 @@
+import { Suspense } from "react";
+import AdminLoading from "@/app/(admin)/admin/loading";
+import { ClassesManager } from "@/components/admin/classes-manager";
+import { getAdminClasses } from "@/lib/supabase/admin-queries";
+
+async function ClassesContent() {
+  const result = await getAdminClasses();
+
+  return (
+    <ClassesManager
+      initialClasses={result.data.classes}
+      leadCountByClass={result.data.leadCountByClass}
+      extendedSchemaMissing={result.data.extendedSchemaMissing}
+      initialError={result.error}
+      schemaMissing={result.schemaMissing}
+      unconfigured={result.unconfigured}
+    />
+  );
+}
+
 export default function AdminClassesPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-8">
-      <div className="text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Classes Management
-        </h1>
-        <p className="mt-2 text-sm text-neutral-500">
-          Music classes management placeholder.
-        </p>
-      </div>
-    </main>
+    <Suspense fallback={<AdminLoading />}>
+      <ClassesContent />
+    </Suspense>
   );
 }

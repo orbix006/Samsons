@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
 import { FloatingWhatsApp } from "@/components/layout/floating-whatsapp";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { ToastProvider } from "@/components/ui/toast-provider";
 import { siteConfig, THEME_STORAGE_KEY } from "@/lib/config/site";
+import { getPublicSiteSettings } from "@/lib/supabase/queries";
 import "./globals.css";
 
 const THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var s=window.localStorage.getItem(k);var t=(s==='dark'||s==='light')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);document.documentElement.style.colorScheme=t;}catch(e){}})();`;
@@ -62,6 +64,17 @@ export const metadata: Metadata = {
   },
 };
 
+async function WhatsAppSlot() {
+  const settings = await getPublicSiteSettings();
+  return (
+    <FloatingWhatsApp
+      whatsappNumber={settings.whatsappNumber}
+      phone={settings.phone}
+      greeting={settings.whatsappGreeting}
+    />
+  );
+}
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -75,7 +88,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-cream text-deep-navy font-sans selection:bg-sand/70 selection:text-deep-navy">
         <ThemeProvider>
           {children}
-          <FloatingWhatsApp />
+          <Suspense fallback={<FloatingWhatsApp />}>
+            <WhatsAppSlot />
+          </Suspense>
           <ToastProvider />
         </ThemeProvider>
       </body>

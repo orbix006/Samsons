@@ -2,18 +2,35 @@
 
 import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, ChevronLeft, ChevronRight, Clock, Music } from "lucide-react";
+import {
+  ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Music,
+  UserCheck,
+} from "lucide-react";
 import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
 
 export interface ClassCardItem {
   id: string;
   name: string;
+  shortDescription?: string;
   description: string;
   images: string[];
   category?: string;
   level?: string;
+  instructorName?: string;
+  instrumentName?: string;
+  instrumentDescription?: string;
+  instrumentImage?: string;
+  instrumentInfo?: string;
   duration?: string;
+  schedule?: string;
+  pricing?: string;
+  enrollmentStatus?: "open" | "waitlist" | "full" | "closed";
   isMockup?: boolean;
 }
 
@@ -35,8 +52,25 @@ export function ClassCard({ item, index }: ClassCardProps) {
   const descriptionRef = useRef<HTMLParagraphElement>(null);
   const touchStartXRef = useRef<number | null>(null);
 
-  const images = item.images.filter(Boolean);
+  const images = Array.from(
+    new Set(
+      [...item.images, item.instrumentImage].filter((s): s is string =>
+        Boolean(s?.trim()),
+      ),
+    ),
+  );
   const hasMultipleImages = images.length > 1;
+  const headerBadgeLabel = item.category || item.instrumentName;
+  const summaryText = item.shortDescription?.trim() || item.description;
+  const hasInstrumentExtras = Boolean(
+    item.instrumentDescription?.trim() || item.instrumentInfo?.trim(),
+  );
+  const hasExpandableDetails = Boolean(
+    (item.shortDescription?.trim() &&
+      item.description.trim() &&
+      item.shortDescription.trim() !== item.description.trim()) ||
+      hasInstrumentExtras,
+  );
 
   // Detect whether the description actually overflows 4 lines
   useEffect(() => {
@@ -219,21 +253,45 @@ export function ClassCard({ item, index }: ClassCardProps) {
 
       {/* 2. Class Metadata, Name, Description & CTA */}
       <div className="flex flex-1 flex-col p-6">
-        {(item.category || item.level) ? (
+        {(headerBadgeLabel || item.level || item.enrollmentStatus) ? (
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            {item.category ? (
+            {headerBadgeLabel ? (
               <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brown">
-                {item.category}
+                {headerBadgeLabel}
+                {item.category && item.instrumentName && item.category !== item.instrumentName
+                  ? ` · ${item.instrumentName}`
+                  : ""}
               </span>
             ) : (
               <span />
             )}
 
-            {item.level ? (
-              <span className="inline-flex items-center rounded-full border border-sand bg-beige/80 px-2.5 py-0.5 text-[11px] font-medium text-deep-navy">
-                {item.level}
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {item.level ? (
+                <span className="inline-flex items-center rounded-full border border-sand bg-beige/80 px-2.5 py-0.5 text-[11px] font-medium text-deep-navy">
+                  {item.level}
+                </span>
+              ) : null}
+
+              {item.enrollmentStatus && item.enrollmentStatus !== "open" ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize",
+                    item.enrollmentStatus === "waitlist"
+                      ? "border-tan/50 bg-tan/18 text-brown"
+                      : "border-sand bg-beige text-muted",
+                  )}
+                >
+                  {item.enrollmentStatus === "full"
+                    ? "Class Full"
+                    : item.enrollmentStatus}
+                </span>
+              ) : item.enrollmentStatus === "open" ? (
+                <span className="inline-flex items-center rounded-full border border-success/35 bg-success/10 px-2.5 py-0.5 text-[11px] font-medium text-success">
+                  Enrollment Open
+                </span>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
@@ -241,7 +299,31 @@ export function ClassCard({ item, index }: ClassCardProps) {
           {item.name}
         </h3>
 
-        {item.description ? (
+        {(item.instructorName || item.schedule || item.pricing) ? (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+            {item.instructorName ? (
+              <span className="inline-flex items-center gap-1.5 text-deep-navy/85">
+                <UserCheck aria-hidden="true" className="h-3.5 w-3.5 text-brown" />
+                <span>{item.instructorName}</span>
+              </span>
+            ) : null}
+
+            {item.schedule ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar aria-hidden="true" className="h-3.5 w-3.5 text-tan" />
+                <span>{item.schedule}</span>
+              </span>
+            ) : null}
+
+            {item.pricing ? (
+              <span className="inline-flex items-center rounded-full border border-tan/40 bg-beige/65 px-2.5 py-0.5 font-medium text-deep-navy">
+                {item.pricing}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {(summaryText || hasInstrumentExtras) ? (
           <div className="mt-2.5 flex-1">
             <p
               ref={descriptionRef}
@@ -250,10 +332,30 @@ export function ClassCard({ item, index }: ClassCardProps) {
                 !isExpanded ? "line-clamp-4" : null,
               )}
             >
-              {item.description}
+              {isExpanded ? item.description || summaryText : summaryText}
             </p>
 
-            {isClamped || isExpanded ? (
+            {isExpanded && hasInstrumentExtras ? (
+              <div className="mt-3 rounded-[10px] border border-sand/80 bg-beige/45 p-3 text-xs space-y-1">
+                {item.instrumentName ? (
+                  <p className="font-semibold uppercase tracking-[0.14em] text-brown">
+                    Instrument: {item.instrumentName}
+                  </p>
+                ) : null}
+                {item.instrumentDescription ? (
+                  <p className="leading-relaxed text-deep-navy/90">
+                    {item.instrumentDescription}
+                  </p>
+                ) : null}
+                {item.instrumentInfo ? (
+                  <p className="leading-relaxed text-muted">
+                    {item.instrumentInfo}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {isClamped || isExpanded || hasExpandableDetails ? (
               <button
                 type="button"
                 aria-expanded={isExpanded}

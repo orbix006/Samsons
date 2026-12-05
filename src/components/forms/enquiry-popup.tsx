@@ -17,7 +17,7 @@ import { useLoaderState } from "@/components/layout/loader-context";
 import { Eyebrow, LoadingSpinner } from "@/components/ui";
 import { useAccessibleModal } from "@/hooks";
 
-const subscribeClientSnapshot = () => () => {};
+const subscribeClientSnapshot = () => () => { };
 
 const DynamicContactEnquiryForm = dynamic(
   () =>

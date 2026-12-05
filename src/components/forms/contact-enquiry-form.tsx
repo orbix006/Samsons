@@ -87,6 +87,7 @@ export function ContactEnquiryForm({
   const formShakeControls = useAnimationControls();
   const [honeypotValue, setHoneypotValue] = useState("");
   const formLoadedAtRef = useRef<number | null>(null);
+  const isSubmittingRef = useRef(false);
 
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -189,6 +190,7 @@ export function ContactEnquiryForm({
     register,
     handleSubmit,
     control,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<ContactFormInput, unknown, ContactFormValues>({
     resolver: zodResolver(schema),
@@ -199,10 +201,50 @@ export function ContactEnquiryForm({
       instrument: "",
       preferred: "offline",
       location: "",
+      message: "",
     },
   });
 
-  const selectedPreferred = useWatch({ control, name: "preferred" });
+  const watchedValues = useWatch({ control });
+  const selectedPreferred = watchedValues.preferred ?? "offline";
+  const draftStorageKey = `samson_enquiry_draft_${source}`;
+  const hasRestoredDraftRef = useRef(false);
+
+  // Restore draft on mount so accidental refreshes/errors never lose typed details
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(draftStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<ContactFormInput>;
+        if (parsed && typeof parsed === "object") {
+          reset({
+            name: parsed.name ?? "",
+            phone: parsed.phone ?? "",
+            email: parsed.email ?? "",
+            instrument: parsed.instrument ?? "",
+            preferred: parsed.preferred === "online" ? "online" : "offline",
+            location: parsed.location ?? "",
+            message: parsed.message ?? "",
+          });
+        }
+      }
+    } catch {
+      // Ignore storage failures.
+    } finally {
+      hasRestoredDraftRef.current = true;
+    }
+  }, [draftStorageKey, reset]);
+
+  useEffect(() => {
+    if (!hasRestoredDraftRef.current || submitState === "success") {
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(draftStorageKey, JSON.stringify(watchedValues));
+    } catch {
+      // Ignore storage failures.
+    }
+  }, [watchedValues, draftStorageKey, submitState]);
 
   const onInvalid = () => {
     if (!prefersReducedMotion) {
@@ -219,6 +261,10 @@ export function ContactEnquiryForm({
     : "Thank you. We will contact you shortly.";
 
   const onSubmit = async (values: ContactFormValues) => {
+    if (isSubmittingRef.current) {
+      return;
+    }
+    isSubmittingRef.current = true;
     setSubmitError(null);
 
     try {
@@ -259,6 +305,12 @@ export function ContactEnquiryForm({
         return;
       }
 
+      try {
+        window.sessionStorage.removeItem(draftStorageKey);
+      } catch {
+        // Ignore storage failures.
+      }
+
       setSubmitState("success");
       toast.success(successMessage);
       onSuccess?.();
@@ -267,6 +319,8 @@ export function ContactEnquiryForm({
         "Unable to reach the server. Your details are preserved—please try again.";
       setSubmitError(fallback);
       toast.error(fallback);
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
@@ -551,6 +605,27 @@ export function ContactEnquiryForm({
                     error={errors.location?.message}
                     {...register("location")}
                   />
+
+                  {/* 7. Additional Message (Optional) */}
+                  <div className="w-full">
+                    <label
+                      htmlFor={`${instrumentSelectId}-popup-msg`}
+                      className={popupLabelClasses}
+                    >
+                      Additional Message (Optional)
+                    </label>
+                    <textarea
+                      id={`${instrumentSelectId}-popup-msg`}
+                      rows={2}
+                      placeholder="Preferred timings, experience level, or questions..."
+                      className={cn(
+                        "w-full rounded-[10px] border bg-beige px-3 py-2 font-sans text-[0.8125rem] border-tan/45 text-deep-navy placeholder:text-muted/85 focus:bg-surface-elevated focus:border-tan focus:outline-none focus:ring-2 focus:ring-tan/25",
+                        errors.message ? "border-error focus:border-error" : null,
+                      )}
+                      {...register("message")}
+                    />
+                    <FormError message={errors.message?.message} />
+                  </div>
                 </>
               ) : (
                 <>
@@ -710,6 +785,31 @@ export function ContactEnquiryForm({
                     error={errors.location?.message}
                     {...register("location")}
                   />
+
+                  {/* 7. Additional Message (Optional) */}
+                  <div className="w-full">
+                    <label
+                      htmlFor={`${instrumentSelectId}-section-msg`}
+                      className="mb-1.5 block text-sm font-medium text-deep-navy"
+                    >
+                      Additional Message{" "}
+                      <span className="font-normal text-muted">(Optional)</span>
+                    </label>
+                    <textarea
+                      id={`${instrumentSelectId}-section-msg`}
+                      rows={3}
+                      placeholder="Share your skill level, preferred timings, or any questions for our instructors..."
+                      className={cn(
+                        "w-full rounded-[10px] border bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 transition-colors duration-200",
+                        "border-sand focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15",
+                        errors.message
+                          ? "border-error focus:border-error focus:ring-error/15"
+                          : null,
+                      )}
+                      {...register("message")}
+                    />
+                    <FormError message={errors.message?.message} />
+                  </div>
                 </>
               )}
 

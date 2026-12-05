@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { siteConfig } from "@/lib/config/site";
 import { buildWhatsAppUrl } from "@/lib/utils/format";
 
@@ -16,17 +17,34 @@ function WhatsAppIcon({ className }: { className?: string }) {
   );
 }
 
+export interface FloatingWhatsAppProps {
+  whatsappNumber?: string;
+  phone?: string;
+  greeting?: string;
+}
+
 /**
  * Fixed bottom-right WhatsApp click-to-chat button rendered globally across
- * every page when a real academy WhatsApp/contact phone number is configured
- * in `siteConfig.contact` (via `NEXT_PUBLIC_WHATSAPP_NUMBER`).
+ * every public page when a real academy WhatsApp/contact phone number is configured.
  */
-export function FloatingWhatsApp() {
+export function FloatingWhatsApp({
+  whatsappNumber,
+  phone,
+  greeting,
+}: FloatingWhatsAppProps = {}) {
+  const pathname = usePathname();
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
+
   const configuredNumber =
-    siteConfig.contact.whatsappNumber || siteConfig.contact.phone;
+    whatsappNumber?.trim() ||
+    phone?.trim() ||
+    siteConfig.contact.whatsappNumber ||
+    siteConfig.contact.phone;
   const whatsappUrl = buildWhatsAppUrl(
     configuredNumber,
-    siteConfig.contact.whatsappGreeting,
+    greeting?.trim() || siteConfig.contact.whatsappGreeting,
   );
 
   if (!whatsappUrl) {

@@ -4,7 +4,14 @@
 
 export type UserRole = "admin" | "student" | "instructor";
 
-export type LeadStatus = "new" | "contacted" | "enrolled" | "archived";
+export type LeadStatus =
+  | "new"
+  | "contacted"
+  | "interested"
+  | "trial_scheduled"
+  | "converted"
+  | "not_interested"
+  | "closed";
 
 export interface MusicClass {
   id: string;

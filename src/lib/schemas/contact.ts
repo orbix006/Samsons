@@ -111,6 +111,11 @@ export function createContactFormSchema(allowedInstruments?: readonly string[]) 
       .min(1, "Location is required.")
       .min(2, "Location must be at least 2 characters.")
       .max(100, "Location must be at most 100 characters."),
+    message: z
+      .string()
+      .trim()
+      .max(1000, "Additional message must be at most 1000 characters.")
+      .optional(),
   });
 }
 

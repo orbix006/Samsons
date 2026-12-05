@@ -10,6 +10,7 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Image from "next/image";
 import type { TestimonialItem } from "@/lib/config/testimonials";
 import { cn } from "@/lib/utils/cn";
 
@@ -87,7 +88,15 @@ export function TestimonialsCarousel({ items }: TestimonialsCarouselProps) {
     return null;
   }
 
-  const activeItem = items[activeIndex];
+  const safeIndex = activeIndex % count;
+  const activeItem = items[safeIndex];
+  const authorDisplay =
+    activeItem.relationship &&
+    !activeItem.authorLabel
+      .toLowerCase()
+      .includes(activeItem.relationship.toLowerCase())
+      ? `${activeItem.authorLabel} · ${activeItem.relationship}`
+      : activeItem.authorLabel;
 
   return (
     <div
@@ -140,9 +149,26 @@ export function TestimonialsCarousel({ items }: TestimonialsCarouselProps) {
                 </p>
               </blockquote>
 
-              <figcaption className="mt-7 flex flex-col items-center gap-1">
+              <figcaption className="mt-7 flex flex-col items-center gap-1.5">
+                {activeItem.avatarUrl ? (
+                  <div className="relative mb-1 h-11 w-11 overflow-hidden rounded-full border border-tan/55 bg-beige shadow-xs">
+                    <Image
+                      src={activeItem.avatarUrl}
+                      alt={activeItem.authorLabel}
+                      fill
+                      unoptimized={
+                        !activeItem.avatarUrl.startsWith("/") &&
+                        !activeItem.avatarUrl.includes(
+                          ".supabase.co/storage/v1/object/public/",
+                        )
+                      }
+                      sizes="44px"
+                      className="object-cover"
+                    />
+                  </div>
+                ) : null}
                 <span className="text-sm font-medium text-deep-navy">
-                  {activeItem.authorLabel}
+                  {authorDisplay}
                 </span>
                 <span className="text-xs font-medium uppercase tracking-[0.2em] text-brown">
                   {activeItem.instrument}
@@ -170,7 +196,7 @@ export function TestimonialsCarousel({ items }: TestimonialsCarouselProps) {
               className="flex items-center gap-0.5"
             >
               {items.map((item, index) => {
-                const isSelected = index === activeIndex;
+                const isSelected = index === safeIndex;
                 return (
                   <button
                     key={item.id}

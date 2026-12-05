@@ -3,7 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 const revalidateSchema = z.object({
-  tag: z.enum(["classes", "studio"]),
+  tag: z.enum([
+    "classes",
+    "studio",
+    "testimonials",
+    "site-settings",
+    "site-content",
+  ]),
 });
 
 /**

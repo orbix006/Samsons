@@ -46,14 +46,33 @@ function FooterLinkUnderline({ label }: { label: string }) {
   );
 }
 
-export function SiteFooter() {
-  const instagramUrl = sanitizeHttpUrl(siteConfig.contact.instagramUrl);
-  const mapsUrl = sanitizeHttpUrl(siteConfig.contact.mapsUrl);
-  const whatsappUrl = buildWhatsAppUrl(
-    siteConfig.contact.whatsappNumber,
-    siteConfig.contact.whatsappGreeting,
-  );
-  const telHref = buildTelHref(siteConfig.contact.phone);
+export interface SiteFooterProps {
+  contactOverrides?: {
+    phone?: string;
+    whatsappNumber?: string;
+    whatsappGreeting?: string;
+    instagramUrl?: string;
+    mapsUrl?: string;
+    description?: string;
+  };
+}
+
+export function SiteFooter({ contactOverrides }: SiteFooterProps = {}) {
+  const resolvedPhone = contactOverrides?.phone ?? siteConfig.contact.phone;
+  const resolvedWhatsapp =
+    contactOverrides?.whatsappNumber ?? siteConfig.contact.whatsappNumber;
+  const resolvedGreeting =
+    contactOverrides?.whatsappGreeting ?? siteConfig.contact.whatsappGreeting;
+  const resolvedInstagram =
+    contactOverrides?.instagramUrl ?? siteConfig.contact.instagramUrl;
+  const resolvedMaps = contactOverrides?.mapsUrl ?? siteConfig.contact.mapsUrl;
+  const resolvedDescription =
+    contactOverrides?.description ?? siteConfig.description;
+
+  const instagramUrl = sanitizeHttpUrl(resolvedInstagram);
+  const mapsUrl = sanitizeHttpUrl(resolvedMaps);
+  const whatsappUrl = buildWhatsAppUrl(resolvedWhatsapp, resolvedGreeting);
+  const telHref = buildTelHref(resolvedPhone);
 
   const handleSmoothSectionClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -136,7 +155,7 @@ export function SiteFooter() {
     },
     {
       key: "phone",
-      label: siteConfig.contact.phone || "Phone",
+      label: resolvedPhone || "Phone",
       missingLabel: "Phone (configure number)",
       href: telHref,
       external: false,
@@ -163,7 +182,7 @@ export function SiteFooter() {
             />
 
             <p className="max-w-sm text-sm leading-relaxed text-muted">
-              {siteConfig.description}
+              {resolvedDescription}
             </p>
 
             <div

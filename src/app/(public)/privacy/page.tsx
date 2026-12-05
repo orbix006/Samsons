@@ -47,7 +47,7 @@ export default function PrivacyPage() {
         </h2>
         <p className="text-base leading-relaxed text-dark-brown/90">
           When you submit an enquiry through our homepage contact section or
-          enquiry popup, we collect the six fields you enter into the form:
+          enquiry popup, we collect the details you enter into the form:
         </p>
         <ul className="list-disc space-y-1.5 pl-6 text-base leading-relaxed text-dark-brown/90">
           <li>
@@ -75,6 +75,12 @@ export default function PrivacyPage() {
           <li>
             <strong className="font-semibold text-deep-navy">Location</strong>{" "}
             (city or area)
+          </li>
+          <li>
+            <strong className="font-semibold text-deep-navy">
+              Additional message
+            </strong>{" "}
+            (optional notes about your experience or timings)
           </li>
         </ul>
         <p className="text-base leading-relaxed text-dark-brown/90">
@@ -216,7 +222,10 @@ export default function PrivacyPage() {
           The website also uses browser storage (<code className="text-xs">sessionStorage</code>{" "}
           and <code className="text-xs">localStorage</code>) on your device to
           remember if you dismissed or submitted the enquiry popup so it is not
-          shown repeatedly.
+          shown repeatedly, as well as a first-party <code className="text-xs">samson_vt</code>{" "}
+          tracking cookie and an irreversible cryptographic digest of your
+          network address (retained for up to 90 days) so unique visits can be
+          counted without storing or displaying raw IP addresses.
         </p>
       </section>
 

@@ -1,8 +1,26 @@
 import { SectionHeading } from "@/components/ui";
 import { TestimonialsCarousel } from "@/components/sections/testimonials-carousel";
 import { PLACEHOLDER_TESTIMONIALS } from "@/lib/config/testimonials";
+import { getActiveTestimonials } from "@/lib/supabase/queries";
 
-export function TestimonialsSection() {
+export async function TestimonialsSection() {
+  const isSupabaseConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
+  );
+
+  const liveTestimonials = await getActiveTestimonials();
+
+  // When connected to Supabase, only render published database testimonials so
+  // unpublished or deleted testimonials immediately disappear from the website.
+  const items = isSupabaseConfigured
+    ? liveTestimonials
+    : PLACEHOLDER_TESTIMONIALS;
+
+  if (items.length === 0) {
+    return null;
+  }
+
   return (
     <section
       id="testimonials"
@@ -19,7 +37,7 @@ export function TestimonialsSection() {
           }
         />
 
-        <TestimonialsCarousel items={PLACEHOLDER_TESTIMONIALS} />
+        <TestimonialsCarousel items={items} />
       </div>
     </section>
   );

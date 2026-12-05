@@ -1,8 +1,15 @@
 import { AboutAnimatedContent } from "@/components/sections/about-animated-content";
 import { StoryTimeline } from "@/components/sections/story-timeline";
 import { siteConfig } from "@/lib/config/site";
+import { getPublicStoryContent } from "@/lib/supabase/queries";
 
-export function AboutSection() {
+export async function AboutSection() {
+  const dbStory = await getPublicStoryContent();
+  const milestones = dbStory.milestones ?? siteConfig.storyTimeline;
+  const storyIntro =
+    dbStory.storyIntro ??
+    `${siteConfig.name} began with a simple idea: quality music education should feel welcoming, not intimidating. Explore the chapters shaping how our students learn, listen, and grow together.`;
+
   return (
     <section
       id="about"
@@ -37,15 +44,12 @@ export function AboutSection() {
             </h3>
 
             <p className="mt-5 text-base leading-relaxed text-muted sm:text-lg">
-              {siteConfig.name} began with a simple idea: quality music
-              education should feel welcoming, not intimidating. Explore the
-              chapters shaping how our students learn, listen, and grow together.
+              {storyIntro}
             </p>
           </div>
 
-          {/* Chronological Story Timeline (Editable placeholder milestones in siteConfig) */}
           <div className="mt-12 sm:mt-16">
-            <StoryTimeline milestones={siteConfig.storyTimeline} />
+            <StoryTimeline milestones={milestones} />
           </div>
         </div>
       </div>

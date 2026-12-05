@@ -41,6 +41,9 @@ function buildOwnerEnquiryHtml(payload: OwnerEnquiryEmailPayload): string {
     ["Instrument", payload.instrument],
     ["Preferred Mode", preferredLabel],
     ["Location", payload.location],
+    ...(payload.message?.trim()
+      ? ([["Message", payload.message.trim()]] as Array<[string, string]>)
+      : []),
     ["Source", sourceLabel],
   ];
 

@@ -6,14 +6,78 @@ import type { UserRole } from "@/types";
 export interface AuthenticatedUser {
   id: string;
   email: string | null;
+  fullName: string | null;
   role: UserRole | null;
 }
 
-function isSupabaseConfigured(): boolean {
+export function isSupabaseConfigured(): boolean {
   return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
   );
+}
+
+function readServerAppRole(user: User): UserRole | null {
+  const rawRole = user.app_metadata?.role;
+  if (rawRole === "admin" || rawRole === "instructor" || rawRole === "student") {
+    return rawRole;
+  }
+  return null;
+}
+
+function readProfileDisplayName(user: User): string | null {
+  const fullName = user.user_metadata?.full_name;
+  if (typeof fullName === "string" && fullName.trim()) {
+    return fullName.trim();
+  }
+  const name = user.user_metadata?.name;
+  if (typeof name === "string" && name.trim()) {
+    return name.trim();
+  }
+  return null;
+}
+
+async function resolveVerifiedUserRole(user: User): Promise<{
+  role: UserRole | null;
+  fullName: string | null;
+}> {
+  let fullName = readProfileDisplayName(user);
+
+  try {
+    const supabase = await createClient();
+
+    // 1. Prefer database `profiles` row (server-verified role & display name)
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role, full_name")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (!profileError && profile) {
+      if (profile.full_name?.trim()) {
+        fullName = profile.full_name.trim();
+      }
+      if (
+        profile.role === "admin" ||
+        profile.role === "instructor" ||
+        profile.role === "student"
+      ) {
+        return { role: profile.role, fullName };
+      }
+    }
+
+    // 2. Fallback to existing `is_admin()` RPC signature if defined in Supabase
+    const { data: isAdminRpc, error: rpcError } = await supabase.rpc("is_admin");
+    if (!rpcError && isAdminRpc === true) {
+      return { role: "admin", fullName };
+    }
+  } catch {
+    // Continue to fail-closed check below.
+  }
+
+  // 3. Fallback only to server-controlled `app_metadata.role` (never `user_metadata`)
+  const appRole = readServerAppRole(user);
+  return { role: appRole, fullName };
 }
 
 /**
@@ -44,11 +108,13 @@ export async function getCurrentUser(): Promise<User | null> {
 
 /**
  * Reads the current authenticated user and server-verified role summary.
- * Returns `null` for guests. Never reads roles from browser storage.
+ * Returns `null` for guests. Never reads roles from browser storage or
+ * user-editable `user_metadata`.
  */
 export async function getCurrentAuthSummary(): Promise<{
   id: string;
   email: string | null;
+  fullName: string | null;
   isAdmin: boolean;
 } | null> {
   const user = await getCurrentUser();
@@ -56,12 +122,13 @@ export async function getCurrentAuthSummary(): Promise<{
     return null;
   }
 
-  // Fail closed (`isAdmin: false`) until `profiles` and `is_admin()` are
-  // connected and verified against the Supabase database.
+  const { role, fullName } = await resolveVerifiedUserRole(user);
+
   return {
     id: user.id,
     email: user.email ?? null,
-    isAdmin: false,
+    fullName,
+    isAdmin: role === "admin",
   };
 }
 
@@ -79,16 +146,20 @@ export async function requireUser(): Promise<User> {
 
 /**
  * Enforces admin authorization on the server.
- *
- * Fail-closed until the existing Supabase `profiles` table columns and
- * `is_admin()` RPC signature are inspected and generated in `database.types.ts`.
- * - Guest -> redirects to `/auth`
- * - Authenticated non-admin -> redirects to `/`
+ * Fail-closed: guests redirect to `/auth`, non-admins redirect to `/`.
  */
 export async function requireAdmin(): Promise<AuthenticatedUser> {
-  await requireUser();
+  const user = await requireUser();
+  const { role, fullName } = await resolveVerifiedUserRole(user);
 
-  // Fail closed until `profiles` schema & `is_admin()` RPC signature are verified
-  // against the user's Supabase database (never trust client-provided roles).
-  redirect("/");
+  if (role !== "admin") {
+    redirect("/");
+  }
+
+  return {
+    id: user.id,
+    email: user.email ?? null,
+    fullName,
+    role,
+  };
 }
