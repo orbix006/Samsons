@@ -1,56 +1,49 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import {
   ArrowRight,
-  Building2,
-  CalendarRange,
-  FileText,
+  CalendarDays,
+  Clock,
+  Eye,
   Inbox,
-  MapPin,
-  Music2,
-  Quote,
-  Settings,
-  ShieldCheck,
+  Mail,
+  Phone,
+  RefreshCw,
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AdminPageHeader,
   AnalyticsChart,
-  AnalyticsChartSkeleton,
   EmptyState,
   ErrorBanner,
   StatCard,
   StatCardSkeleton,
   StatusBadge,
 } from "@/components/admin";
-import { VISITOR_RETENTION_DAYS } from "@/constants";
+import { Button } from "@/components/ui";
 import { siteConfig } from "@/lib/config/site";
 import type {
   DashboardMetrics,
-  DashboardTimeRange,
-  IntegrationStatusItem,
+  TrafficFilterRange,
 } from "@/lib/supabase/admin-queries";
 import { cn } from "@/lib/utils/cn";
-import { formatDate } from "@/lib/utils/format";
+import { buildTelHref, formatDate } from "@/lib/utils/format";
 import type { LeadStatus } from "@/types";
 
 export interface DashboardOverviewProps {
-  adminName: string;
   metrics: DashboardMetrics;
-  integrations: IntegrationStatusItem[];
 }
 
-const TIME_RANGES: ReadonlyArray<{
-  id: DashboardTimeRange;
+const VISITOR_RANGES: ReadonlyArray<{
+  id: TrafficFilterRange;
   label: string;
 }> = [
-  { id: "today", label: "Today" },
-  { id: "7d", label: "Last 7 days" },
-  { id: "30d", label: "Last 30 days" },
-  { id: "all", label: "All time" },
+  { id: "7d", label: "7 Days" },
+  { id: "30d", label: "30 Days" },
+  { id: "90d", label: "90 Days" },
+  { id: "12m", label: "12 Months" },
 ] as const;
 
 function normalizeLeadBadge(status: string): LeadStatus {
@@ -70,414 +63,400 @@ function normalizeLeadBadge(status: string): LeadStatus {
   return "new";
 }
 
-function getRangeSubtitle(range: DashboardTimeRange): string {
-  switch (range) {
-    case "today":
-      return "Today (UTC)";
-    case "7d":
-      return "Last 7 days";
-    case "30d":
-      return "Last 30 days";
-    case "all":
-      return "All recorded time";
+function formatRangePeriodLabel(fromDate: string, toDate: string): string {
+  if (fromDate === toDate) {
+    return formatDate(`${fromDate}T00:00:00Z`);
+  }
+  return `${formatDate(`${fromDate}T00:00:00Z`)} – ${formatDate(`${toDate}T00:00:00Z`)}`;
+}
+
+function formatUpdatedTimestamp(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
   }
 }
 
-const QUICK_ROUTES = [
-  {
-    title: "Manage Classes",
-    description: "Add instruments, edit descriptions, and toggle visibility.",
-    href: siteConfig.routes.adminClasses,
-    icon: Music2,
-  },
-  {
-    title: "Manage Testimonials",
-    description: "Curate student and parent voices on the homepage.",
-    href: siteConfig.routes.adminTestimonials,
-    icon: Quote,
-  },
-  {
-    title: "Website Content",
-    description: "Update studio spaces, hero copy, and story timeline.",
-    href: siteConfig.routes.adminContent,
-    icon: FileText,
-  },
-  {
-    title: "Contact Information",
-    description: "Configure WhatsApp, phone, email, address, and map links.",
-    href: siteConfig.routes.adminContact,
-    icon: MapPin,
-  },
-] as const;
-
-export function DashboardOverview({
-  adminName,
-  metrics,
-  integrations,
-}: DashboardOverviewProps) {
+export function DashboardOverview({ metrics }: DashboardOverviewProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<"traffic" | "refresh" | null>(
+    null,
+  );
 
-  const hasMissingSchema = metrics.missingTables.length > 0;
   const hasErrors = metrics.errors.length > 0;
-  const activeRangeLabel = getRangeSubtitle(metrics.range);
 
-  const handleRangeChange = (nextRange: DashboardTimeRange) => {
-    if (nextRange === metrics.range) return;
+  const handleSelectRange = (range: TrafficFilterRange) => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("trafficRange", range);
+    next.delete("range");
+    setPendingAction("traffic");
     startTransition(() => {
-      const targetUrl =
-        nextRange === "7d"
-          ? siteConfig.routes.admin
-          : `${siteConfig.routes.admin}?range=${nextRange}`;
-      router.push(targetUrl);
+      const qs = next.toString();
+      router.push(qs ? `${siteConfig.routes.admin}?${qs}` : siteConfig.routes.admin, {
+        scroll: false,
+      });
+    });
+  };
+
+  const handleManualRefresh = () => {
+    setPendingAction("refresh");
+    startTransition(() => {
+      router.refresh();
     });
   };
 
   return (
-    <div className="space-y-8">
-      <AdminPageHeader
-        eyebrow="Overview"
-        title={`Welcome, ${adminName}`}
-        description="Real-time statistics calculated directly from your Supabase database across visitors, student leads, and active classes."
-        actions={
-          <Link
-            href={siteConfig.routes.adminLeads}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-navy px-5 text-xs font-medium tracking-wide text-cream shadow-soft transition-colors hover:bg-deep-navy"
-          >
-            <span>Open Leads Inbox</span>
-            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-          </Link>
-        }
-      />
-
+    <div className="space-y-7">
       {hasErrors ? (
         <ErrorBanner
-          title="Database Query Notice"
-          message={metrics.errors.join(" ")}
+          title="Connection Issue"
+          message="Unable to connect to the database right now. Please try again."
+          onRetry={handleManualRefresh}
         />
       ) : null}
 
-      {hasMissingSchema ? (
-        <ErrorBanner
-          schemaMissing
-          title="Supabase Schema Setup Needed"
-          message={`Missing table(s): ${metrics.missingTables.join(", ")}. Statistics display "—" until those tables exist in your Supabase project.`}
-        />
-      ) : null}
-
-      {/* Core KPI Statistic Cards: Total Users, Total Leads, Total Classes */}
-      <section aria-label="Key academy statistics">
-        {isPending ? (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {/* 1. Overview KPI Summary Cards */}
+      <section aria-label="Dashboard overview summary cards">
+        {isPending && pendingAction === "refresh" ? (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCardSkeleton />
             <StatCardSkeleton />
             <StatCardSkeleton />
             <StatCardSkeleton />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label="Total Users"
-              value={metrics.uniqueUsersInPeriod}
-              sublabel={`Unique visitors (${activeRangeLabel}) · IP-hashed privacy`}
-              icon={Users}
+              label="Total Events"
+              value={metrics.activeEventsTotal}
+              sublabel="Published events in Event Booking"
+              icon={CalendarDays}
             />
 
             <StatCard
               label="Total Leads"
               value={metrics.leadsTotal}
+              trendPct={metrics.leadsChangePct}
               sublabel={
-                metrics.leadsInPeriod !== null && metrics.leadsNew !== null
-                  ? `${metrics.leadsInPeriod} in ${activeRangeLabel.toLowerCase()} · ${metrics.leadsNew} awaiting follow-up`
-                  : "Submitted enquiry forms in leads table"
+                metrics.leadsNew !== null
+                  ? `Form & Link leads · ${metrics.leadsNew} awaiting review`
+                  : "Combined Form & Link leads"
               }
               icon={Inbox}
               href={siteConfig.routes.adminLeads}
             />
 
             <StatCard
-              label="Total Classes"
-              value={metrics.classesActive}
-              sublabel={
-                metrics.classesTotal !== null
-                  ? `Active on website (${metrics.classesTotal} total in catalog)`
-                  : "Active classes from music_classes table"
-              }
-              icon={Music2}
-              href={siteConfig.routes.adminClasses}
+              label="Total Visitors"
+              value={metrics.totalVisitors}
+              trendPct={metrics.visitorsChangePct}
+              sublabel="Unique website visitors"
+              icon={Eye}
+            />
+
+            <StatCard
+              label="Registered Users"
+              value={metrics.registeredUsersTotal}
+              trendPct={metrics.usersChangePct}
+              sublabel="Verified registered user accounts"
+              icon={Users}
             />
           </div>
         )}
       </section>
 
-      {/* Analytics Graphs & Period Filter */}
-      <section aria-labelledby="analytics-heading" className="space-y-5">
-        <div className="flex flex-col gap-4 rounded-[14px] border border-sand bg-surface-elevated/85 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <CalendarRange
-                aria-hidden="true"
-                className="h-4 w-4 text-brown"
-              />
-              <h2
-                id="analytics-heading"
-                className="font-serif text-2xl font-semibold text-deep-navy"
+      {/* 2. Interactive Visitor Analytics Graph */}
+      <section aria-label="Website visitor analytics">
+        <AnalyticsChart
+          title="Unique Website Visitors Over Time"
+          subtitle={`Unique public visitors (${formatRangePeriodLabel(metrics.trafficFilter.fromDate, metrics.trafficFilter.toDate)})`}
+          series={metrics.trafficSeries}
+          variant="line"
+          accentTone="navy"
+          totalValue={metrics.trafficTotalInPeriod}
+          totalLabel="Unique Visitors"
+          metricUnit="visitors"
+          emptyMessage="No website traffic data available yet."
+          errorMessage={metrics.visitorError}
+          onRetry={handleManualRefresh}
+          isLoading={isPending && pendingAction === "traffic"}
+          filterBar={
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="group"
+                aria-label="Visitor chart time range"
+                className="flex flex-wrap items-center gap-1.5"
               >
-                Analytics
-              </h2>
-              <span className="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2.5 py-0.5 text-[11px] font-medium text-success">
-                <ShieldCheck aria-hidden="true" className="h-3 w-3" />
-                <span>
-                  Hashed IP only · {VISITOR_RETENTION_DAYS}-day retention
+                {VISITOR_RANGES.map((opt) => {
+                  const selected = metrics.trafficFilter.range === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isPending}
+                      aria-pressed={selected}
+                      onClick={() => handleSelectRange(opt.id)}
+                      className={cn(
+                        "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-55",
+                        selected
+                          ? "bg-navy text-cream shadow-soft"
+                          : "border border-sand bg-cream text-deep-navy hover:bg-beige",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+                  <Clock aria-hidden="true" className="h-3.5 w-3.5 text-brown" />
+                  <span>
+                    Updated {formatUpdatedTimestamp(metrics.lastUpdatedIso)}
+                  </span>
                 </span>
-              </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isPending}
+                  isLoading={isPending && pendingAction === "refresh"}
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={handleManualRefresh}
+                >
+                  Refresh
+                </Button>
+              </div>
             </div>
+          }
+        />
+      </section>
+
+      {/* 3. Business Enquiry & Registration Graphs (Clean, Filter-Free) */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <section aria-label="Business Enquiry Analytics">
+          <AnalyticsChart
+            title="Service Enquiries This Month"
+            subtitle={`Enquiries received (${formatRangePeriodLabel(metrics.enquiryFilter.fromDate, metrics.enquiryFilter.toDate)})`}
+            series={metrics.serviceEnquirySeries}
+            variant="bar"
+            accentTone="tan"
+            totalValue={metrics.serviceEnquiriesInPeriod}
+            totalLabel="Service Enquiries"
+            metricUnit="enquiries"
+            emptyMessage="No service enquiries received this month."
+            errorMessage={metrics.leadsError}
+            onRetry={handleManualRefresh}
+            isLoading={isPending && pendingAction === "refresh"}
+          />
+        </section>
+
+        <section aria-label="User Registration Analytics">
+          <AnalyticsChart
+            title="Registered Visitors This Month"
+            subtitle={`New verified accounts (${formatRangePeriodLabel(metrics.registrationFilter.fromDate, metrics.registrationFilter.toDate)})`}
+            series={metrics.registrationSeries}
+            variant="line"
+            accentTone="navy"
+            totalValue={metrics.registrationsInPeriod}
+            totalLabel="New Registrations"
+            metricUnit="registrations"
+            emptyMessage="No new registrations this month."
+            errorMessage={metrics.registrationError}
+            onRetry={handleManualRefresh}
+            isLoading={isPending && pendingAction === "refresh"}
+          />
+        </section>
+      </div>
+
+      {/* 4. New Leads */}
+      <section
+        aria-labelledby="new-leads-heading"
+        className="surface-card space-y-5 p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2
+              id="new-leads-heading"
+              className="font-serif text-2xl font-semibold text-deep-navy"
+            >
+              New Leads
+            </h2>
             <p className="text-xs text-muted">
-              Unique visitor deduplication and enquiry volume over time. Repeated
-              refreshes are excluded and raw IPs are never stored or exposed.
+              Latest incoming enquiries from website forms and tracked links.
             </p>
           </div>
-
-          <div
-            role="group"
-            aria-label="Analytics timeframe filter"
-            className="flex flex-wrap items-center gap-1.5"
+          <Link
+            href={siteConfig.routes.adminLeads}
+            className="inline-flex items-center gap-1.5 rounded-full border border-sand bg-beige/65 px-3.5 py-1.5 text-xs font-medium text-deep-navy transition-colors hover:border-tan hover:bg-beige"
           >
-            {TIME_RANGES.map((option) => {
-              const isSelected = metrics.range === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  disabled={isPending}
-                  aria-pressed={isSelected}
-                  onClick={() => handleRangeChange(option.id)}
-                  className={cn(
-                    "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60",
-                    isSelected
-                      ? "bg-navy text-cream shadow-soft"
-                      : "border border-sand bg-cream text-deep-navy hover:bg-beige",
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+            <span>View All</span>
+            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 text-brown" />
+          </Link>
         </div>
 
-        {isPending ? (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <AnalyticsChartSkeleton />
-            <AnalyticsChartSkeleton />
-          </div>
+        {metrics.leadsError ? (
+          <ErrorBanner
+            title="Unable to Load New Leads"
+            message={metrics.leadsError}
+            onRetry={handleManualRefresh}
+          />
+        ) : metrics.recentLeads.length === 0 ? (
+          <EmptyState
+            icon={Inbox}
+            title="No new leads yet"
+            description="Newly submitted website enquiries and tracked booking clicks will appear here."
+          />
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <AnalyticsChart
-              title="Visitor Activity Over Time"
-              subtitle={`Unique daily visitors (${activeRangeLabel})`}
-              series={metrics.visitorSeries}
-              variant="area"
-              accentTone="navy"
-              totalValue={metrics.uniqueUsersInPeriod}
-              emptyMessage="Public visits will appear once visitors browse the site."
-              schemaMissing={metrics.visitorSchemaMissing}
-              errorMessage={metrics.visitorError}
-            />
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-sand text-[11px] font-semibold uppercase tracking-[0.14em] text-brown">
+                    <th className="py-2.5 pr-4">Lead Name</th>
+                    <th className="py-2.5 pr-4">Contact Number</th>
+                    <th className="py-2.5 pr-4">Email</th>
+                    <th className="py-2.5 pr-4">Enquiry Type</th>
+                    <th className="py-2.5 pr-4">Submission Date</th>
+                    <th className="py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-sand/70">
+                  {metrics.recentLeads.map((lead) => {
+                    const telHref = lead.phone ? buildTelHref(lead.phone) : null;
+                    const enquiryType =
+                      lead.event_type ||
+                      lead.event_name ||
+                      lead.instrument ||
+                      (lead.lead_source === "link"
+                        ? "Booking Link"
+                        : "General Enquiry");
 
-            <AnalyticsChart
-              title="Leads Received Over Time"
-              subtitle={`Class enquiry submissions (${activeRangeLabel})`}
-              series={metrics.leadSeries}
-              variant="bar"
-              accentTone="tan"
-              totalValue={metrics.leadsInPeriod}
-              emptyMessage="Submitted class enquiries will populate this timeline automatically."
-              schemaMissing={metrics.leadsSchemaMissing}
-              errorMessage={metrics.leadsError}
-            />
-          </div>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
-        {/* Recent Leads (Latest 5 Enquiries) */}
-        <section
-          aria-labelledby="recent-leads-heading"
-          className="surface-card lg:col-span-8 p-6 space-y-5"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2
-                id="recent-leads-heading"
-                className="font-serif text-2xl font-semibold text-deep-navy"
-              >
-                Recent Leads
-              </h2>
-              <p className="text-xs text-muted">
-                Latest 5 submitted enquiries showing visitor name, email,
-                selected class, and submission date.
-              </p>
-            </div>
-            <Link
-              href={siteConfig.routes.adminLeads}
-              className="text-xs font-medium text-brown underline-offset-4 hover:text-navy hover:underline"
-            >
-              View all
-            </Link>
-          </div>
-
-          {metrics.recentLeads.length === 0 ? (
-            <EmptyState
-              icon={Inbox}
-              title="No enquiries recorded yet"
-              description={
-                metrics.missingTables.includes("leads")
-                  ? "Create the `leads` table in Supabase to view recent student enquiries here."
-                  : "When visitors submit a class enquiry form, their latest five enquiries appear here automatically."
-              }
-            />
-          ) : (
-            <>
-              {/* Desktop / Tablet Table */}
-              <div className="hidden overflow-x-auto sm:block">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-sand text-[11px] font-semibold uppercase tracking-[0.14em] text-brown">
-                      <th className="py-2.5 pr-4">Visitor Name</th>
-                      <th className="py-2.5 pr-4">Email</th>
-                      <th className="py-2.5 pr-4">Selected Class</th>
-                      <th className="py-2.5 pr-4">Submission Date</th>
-                      <th className="py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-sand/70">
-                    {metrics.recentLeads.map((lead) => (
+                    return (
                       <tr key={lead.id} className="hover:bg-beige/35">
-                        <td className="py-3 pr-4 font-medium text-deep-navy">
-                          {lead.name}
+                        <td className="py-3 pr-4 font-medium text-deep-navy whitespace-nowrap">
+                          {lead.name || "Not Provided"}
                         </td>
-                        <td className="py-3 pr-4 text-xs text-muted break-all">
-                          {lead.email}
+                        <td className="py-3 pr-4 text-xs whitespace-nowrap">
+                          {telHref && lead.phone ? (
+                            <a
+                              href={telHref}
+                              className="font-medium text-deep-navy underline-offset-2 hover:text-brown hover:underline"
+                            >
+                              {lead.phone}
+                            </a>
+                          ) : (
+                            <span className="text-muted">Not Provided</span>
+                          )}
                         </td>
-                        <td className="py-3 pr-4 text-deep-navy">
-                          {lead.instrument}
+                        <td className="py-3 pr-4 text-xs text-deep-navy">
+                          {lead.email ? (
+                            <a
+                              href={`mailto:${lead.email}`}
+                              className="break-all underline-offset-2 hover:text-brown hover:underline"
+                            >
+                              {lead.email}
+                            </a>
+                          ) : (
+                            <span className="text-muted">Not Provided</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs text-deep-navy whitespace-nowrap">
+                          {enquiryType}
                         </td>
                         <td className="py-3 pr-4 text-xs text-muted whitespace-nowrap">
                           {formatDate(lead.created_at)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 whitespace-nowrap">
                           <StatusBadge tone={normalizeLeadBadge(lead.status)} />
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-              {/* Mobile Card Stack */}
-              <div className="space-y-3 sm:hidden">
-                {metrics.recentLeads.map((lead) => (
+            <div className="space-y-3 md:hidden">
+              {metrics.recentLeads.map((lead) => {
+                const telHref = lead.phone ? buildTelHref(lead.phone) : null;
+                const enquiryType =
+                  lead.event_type ||
+                  lead.event_name ||
+                  lead.instrument ||
+                  (lead.lead_source === "link"
+                    ? "Booking Link"
+                    : "General Enquiry");
+
+                return (
                   <div
                     key={lead.id}
-                    className="rounded-[12px] border border-sand bg-beige/35 p-3.5 text-xs space-y-1.5"
+                    className="space-y-2 rounded-[12px] border border-sand bg-beige/35 p-3.5 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-semibold text-deep-navy">
-                        {lead.name}
+                        {lead.name || "Not Provided"}
                       </p>
                       <StatusBadge tone={normalizeLeadBadge(lead.status)} />
                     </div>
-                    <p className="text-muted break-all">{lead.email}</p>
-                    <div className="flex items-center justify-between pt-1 text-[11px] text-brown">
-                      <span className="font-medium">{lead.instrument}</span>
+
+                    <div className="space-y-1 text-muted">
+                      <p className="flex items-center gap-1.5">
+                        <Phone
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 shrink-0 text-brown"
+                        />
+                        {telHref && lead.phone ? (
+                          <a
+                            href={telHref}
+                            className="font-medium text-deep-navy hover:underline"
+                          >
+                            {lead.phone}
+                          </a>
+                        ) : (
+                          <span>Not Provided</span>
+                        )}
+                      </p>
+                      <p className="flex items-center gap-1.5 break-all">
+                        <Mail
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 shrink-0 text-brown"
+                        />
+                        {lead.email ? (
+                          <a
+                            href={`mailto:${lead.email}`}
+                            className="text-deep-navy hover:underline"
+                          >
+                            {lead.email}
+                          </a>
+                        ) : (
+                          <span>Not Provided</span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-sand/60 pt-2 text-[11px] text-brown">
+                      <span className="font-medium">{enquiryType}</span>
                       <span className="text-muted">
                         {formatDate(lead.created_at)}
                       </span>
                     </div>
                   </div>
-                ))}
-              </div>
-            </>
-          )}
-        </section>
-
-        {/* System Health & Quick Actions */}
-        <aside className="lg:col-span-4 space-y-6">
-          <div className="surface-card p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-serif text-xl font-semibold text-deep-navy">
-                Service Health
-              </h2>
-              <Link
-                href={siteConfig.routes.adminSettings}
-                className="inline-flex items-center gap-1 text-xs font-medium text-brown hover:text-navy"
-              >
-                <Settings aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Settings</span>
-              </Link>
-            </div>
-
-            <ul className="space-y-2.5">
-              {integrations.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-center justify-between gap-2 rounded-[10px] border border-sand/80 bg-beige/40 px-3 py-2 text-xs"
-                >
-                  <span className="truncate font-medium text-deep-navy">
-                    {item.label}
-                  </span>
-                  <StatusBadge
-                    tone={item.configured ? "configured" : "unconfigured"}
-                    label={item.configured ? "Connected" : "Missing"}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="surface-card p-6 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-serif text-xl font-semibold text-deep-navy">
-                Quick Actions
-              </h2>
-              <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-                <Building2 aria-hidden="true" className="h-3 w-3 text-brown" />
-                <span>
-                  {metrics.studioActive === null
-                    ? "—"
-                    : `${metrics.studioActive} studio spaces`}
-                </span>
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              {QUICK_ROUTES.map((route) => {
-                const Icon = route.icon;
-                return (
-                  <Link
-                    key={route.href}
-                    href={route.href}
-                    className="flex items-start gap-3 rounded-[10px] border border-sand/80 bg-beige/35 p-3 transition-colors hover:border-tan hover:bg-beige/75"
-                  >
-                    <Icon
-                      aria-hidden="true"
-                      className="mt-0.5 h-4 w-4 shrink-0 text-brown"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-deep-navy">
-                        {route.title}
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-muted">
-                        {route.description}
-                      </p>
-                    </div>
-                  </Link>
                 );
               })}
             </div>
-          </div>
-        </aside>
-      </div>
+          </>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { Eyebrow, SectionHeading } from "@/components/ui";
 import { DevKitShowcase } from "@/app/dev-kit/_components/dev-kit-showcase";
 
@@ -15,6 +16,10 @@ const PALETTE_SWATCHES = [
 ] as const;
 
 export default function DevKitPage() {
+  if (process.env.NODE_ENV === "production") {
+    notFound();
+  }
+
   return (
     <main className="py-14 sm:py-20">
       <div className="container-academy space-y-16">

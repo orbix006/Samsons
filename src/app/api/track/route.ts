@@ -56,12 +56,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ tracked: false, reason: "bot" }, { status: 200 });
   }
 
-  let body: { path?: unknown } = {};
+  let body: { path?: unknown; sessionId?: unknown; consentStatus?: unknown } = {};
   try {
-    body = (await request.json()) as { path?: unknown };
+    body = (await request.json()) as {
+      path?: unknown;
+      sessionId?: unknown;
+      consentStatus?: unknown;
+    };
   } catch {
     body = {};
   }
+
+  const cleanSessionId =
+    typeof body.sessionId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.sessionId)
+      ? body.sessionId
+      : null;
+  const cleanConsent =
+    body.consentStatus === "accepted" ? "accepted" : "essential";
 
   const trackedPath = sanitizeTrackedPath(body.path);
   if (
@@ -111,36 +122,45 @@ export async function POST(request: NextRequest) {
     const { error: rpcError } = await supabase.rpc("record_unique_visit", {
       p_visitor_hash: visitorHash,
       p_path: trackedPath,
+      p_session_id: cleanSessionId,
+      p_consent_status: cleanConsent,
     });
 
     if (rpcError) {
-      // Fallback upsert directly if table exists before RPC function was applied
-      const now = new Date();
-      const expiresAt = new Date(
-        now.getTime() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
-      ).toISOString();
+      // Fallback for databases before migration 017 added session/consent args
+      const legacyRpc = await supabase.rpc("record_unique_visit", {
+        p_visitor_hash: visitorHash,
+        p_path: trackedPath,
+      });
 
-      const { error: upsertError } = await supabase
-        .from("visitor_analytics")
-        .upsert(
-          {
-            visitor_hash: visitorHash,
-            visit_date: todayUtc,
-            last_seen_at: now.toISOString(),
-            last_path: trackedPath,
-            expires_at: expiresAt,
-          },
-          {
-            onConflict: "visitor_hash,visit_date",
-            ignoreDuplicates: true,
-          },
-        );
+      if (legacyRpc.error) {
+        const now = new Date();
+        const expiresAt = new Date(
+          now.getTime() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString();
 
-      if (upsertError) {
-        return NextResponse.json(
-          { tracked: false, reason: "storage_unavailable" },
-          { status: 200 },
-        );
+        const { error: upsertError } = await supabase
+          .from("visitor_analytics")
+          .upsert(
+            {
+              visitor_hash: visitorHash,
+              visit_date: todayUtc,
+              last_seen_at: now.toISOString(),
+              last_path: trackedPath,
+              expires_at: expiresAt,
+            },
+            {
+              onConflict: "visitor_hash,visit_date",
+              ignoreDuplicates: true,
+            },
+          );
+
+        if (upsertError) {
+          return NextResponse.json(
+            { tracked: false, reason: "storage_unavailable" },
+            { status: 200 },
+          );
+        }
       }
     }
 

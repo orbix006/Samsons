@@ -50,12 +50,13 @@ export function sanitizeHttpUrl(rawUrl: string | null | undefined): string | nul
 }
 
 /**
- * Builds a `https://wa.me/<digits>?text=<encoded>` link from a configured
- * phone/WhatsApp number, or returns `null` when not configured.
+ * Builds a `https://wa.me/<digits>` link (or optional `?text=<encoded>` query
+ * when a non-empty greeting is supplied) from a configured WhatsApp number,
+ * or returns `null` when not configured.
  */
 export function buildWhatsAppUrl(
   rawNumber: string | null | undefined,
-  greeting: string,
+  greeting?: string,
 ): string | null {
   if (!rawNumber) {
     return null;
@@ -66,7 +67,12 @@ export function buildWhatsAppUrl(
     return null;
   }
 
-  return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
+  const trimmedGreeting = greeting?.trim();
+  if (!trimmedGreeting) {
+    return `https://wa.me/${digits}`;
+  }
+
+  return `https://wa.me/${digits}?text=${encodeURIComponent(trimmedGreeting)}`;
 }
 
 /**

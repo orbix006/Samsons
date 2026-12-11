@@ -36,6 +36,10 @@ export function StudioRow({ item, index }: StudioRowProps) {
           src={item.thumbnailUrl}
           alt={item.header}
           fill
+          unoptimized={
+            !item.thumbnailUrl.startsWith("/") &&
+            !item.thumbnailUrl.includes(".supabase.co/storage/v1/object/public/")
+          }
           sizes="(min-width: 1024px) 46vw, 100vw"
           className={cn(
             "object-cover object-center",

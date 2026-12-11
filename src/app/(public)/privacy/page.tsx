@@ -1,37 +1,42 @@
 import type { Metadata } from "next";
 import { LegalPageShell } from "@/components/layout/legal-page-shell";
 import { siteConfig } from "@/lib/config/site";
+import { getPublicSiteSettings } from "@/lib/supabase/queries";
 
-export const metadata: Metadata = {
-  title: `Privacy Policy | ${siteConfig.name}`,
-  description: `How ${siteConfig.name} collects, uses, and shares enquiry details with its lead management system (Lunar Pay).`,
-  alternates: {
-    canonical: "/privacy",
-  },
-  openGraph: {
-    type: "website",
-    url: "/privacy",
-    siteName: siteConfig.name,
-    title: `Privacy Policy | ${siteConfig.name}`,
-    description: `How ${siteConfig.name} collects, uses, and shares enquiry details with its lead management system (Lunar Pay).`,
-    images: ["/images/hero/hero-piano.jpg"],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSiteSettings();
+  const title = `Privacy Policy | ${settings.academyName}`;
+  const description = `How ${settings.academyName} collects, uses, and shares enquiry details with its lead management system (Lunar Pay).`;
 
-/**
- * Editable Privacy Policy content for `/privacy`.
- * Replace bracketed `[...]` placeholders with verified business, retention,
- * and contact details before final publication.
- */
-export default function PrivacyPage() {
-  const phoneDisplay = siteConfig.contact.phone;
-  const emailDisplay = siteConfig.contact.email;
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: "/privacy",
+    },
+    openGraph: {
+      type: "website",
+      url: "/privacy",
+      siteName: settings.academyName,
+      title,
+      description,
+      images: ["/images/hero/hero-piano.jpg"],
+    },
+  };
+}
+
+export default async function PrivacyPage() {
+  const settings = await getPublicSiteSettings();
+  const academyName = settings.academyName;
+  const phoneDisplay = settings.phone;
+  const emailDisplay = settings.email;
+  const addressDisplay = settings.address;
 
   return (
     <LegalPageShell
       eyebrow="LEGAL"
       title="Privacy Policy"
-      subtitle={`How ${siteConfig.name} handles visitor enquiry details, lead-system sharing with Lunar Pay, and related third-party services.`}
+      subtitle={`How ${academyName} handles visitor enquiry details, lead-system sharing with Lunar Pay, and related third-party services.`}
       lastUpdatedLabel="[Insert Effective Date, e.g., Month Day, Year]"
       siblingLink={{
         label: "Terms of Service",
@@ -137,7 +142,7 @@ export default function PrivacyPage() {
         <p className="text-base leading-relaxed text-dark-brown/90">
           By submitting an enquiry form, your enquiry details (name, phone,
           email, selected instrument, preferred mode, location, and submission
-          source) are collected by {siteConfig.name} and shared with{" "}
+          source) are collected by {academyName} and shared with{" "}
           <strong className="font-semibold text-deep-navy">Lunar Pay</strong> so
           the academy can manage prospective student follow-ups and lead
           records.
@@ -243,7 +248,7 @@ export default function PrivacyPage() {
         <ul className="space-y-2 rounded-[12px] border border-sand bg-surface-elevated p-5 text-sm text-dark-brown">
           <li>
             <strong className="font-semibold text-deep-navy">Academy:</strong>{" "}
-            {siteConfig.name}
+            {academyName}
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">
@@ -255,9 +260,11 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">Address:</strong>{" "}
-            <span className="italic text-brown">
-              [Insert Studio / Academy Physical Address]
-            </span>
+            {addressDisplay || (
+              <span className="italic text-brown">
+                [Insert Studio / Academy Physical Address]
+              </span>
+            )}
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">

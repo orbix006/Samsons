@@ -1,12 +1,15 @@
 import type { User } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { logSecurityEvent } from "@/lib/utils/logger";
 import type { UserRole } from "@/types";
 
 export interface AuthenticatedUser {
   id: string;
   email: string | null;
   fullName: string | null;
+  avatarUrl: string | null;
+  lastSignInAt: string | null;
   role: UserRole | null;
 }
 
@@ -17,12 +20,22 @@ export function isSupabaseConfigured(): boolean {
   );
 }
 
-function readServerAppRole(user: User): UserRole | null {
-  const rawRole = user.app_metadata?.role;
-  if (rawRole === "admin" || rawRole === "instructor" || rawRole === "student") {
-    return rawRole;
+function normalizeUserRole(rawRole: unknown): UserRole | null {
+  if (typeof rawRole !== "string") return null;
+  const normalized = rawRole.trim().toLowerCase();
+  if (
+    normalized === "admin" ||
+    normalized === "user" ||
+    normalized === "instructor" ||
+    normalized === "student"
+  ) {
+    return normalized;
   }
   return null;
+}
+
+function readServerAppRole(user: User): UserRole | null {
+  return normalizeUserRole(user.app_metadata?.role);
 }
 
 function readProfileDisplayName(user: User): string | null {
@@ -37,19 +50,29 @@ function readProfileDisplayName(user: User): string | null {
   return null;
 }
 
-async function resolveVerifiedUserRole(user: User): Promise<{
+function readProfileAvatarUrl(user: User): string | null {
+  const avatar = user.user_metadata?.avatar_url;
+  if (typeof avatar === "string" && avatar.trim()) {
+    return avatar.trim();
+  }
+  return null;
+}
+
+export async function resolveVerifiedUserRole(user: User): Promise<{
   role: UserRole | null;
   fullName: string | null;
+  avatarUrl: string | null;
 }> {
   let fullName = readProfileDisplayName(user);
+  let avatarUrl = readProfileAvatarUrl(user);
 
   try {
     const supabase = await createClient();
 
-    // 1. Prefer database `profiles` row (server-verified role & display name)
+    // 1. Prefer database `profiles` row (server-verified role, display name, and avatar)
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role, full_name")
+      .select("*")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -57,19 +80,20 @@ async function resolveVerifiedUserRole(user: User): Promise<{
       if (profile.full_name?.trim()) {
         fullName = profile.full_name.trim();
       }
-      if (
-        profile.role === "admin" ||
-        profile.role === "instructor" ||
-        profile.role === "student"
-      ) {
-        return { role: profile.role, fullName };
+      const dbAvatar = (profile as { avatar_url?: string | null }).avatar_url;
+      if (typeof dbAvatar === "string" && dbAvatar.trim()) {
+        avatarUrl = dbAvatar.trim();
+      }
+      const dbRole = normalizeUserRole(profile.role);
+      if (dbRole) {
+        return { role: dbRole, fullName, avatarUrl };
       }
     }
 
     // 2. Fallback to existing `is_admin()` RPC signature if defined in Supabase
     const { data: isAdminRpc, error: rpcError } = await supabase.rpc("is_admin");
     if (!rpcError && isAdminRpc === true) {
-      return { role: "admin", fullName };
+      return { role: "admin", fullName, avatarUrl };
     }
   } catch {
     // Continue to fail-closed check below.
@@ -77,7 +101,7 @@ async function resolveVerifiedUserRole(user: User): Promise<{
 
   // 3. Fallback only to server-controlled `app_metadata.role` (never `user_metadata`)
   const appRole = readServerAppRole(user);
-  return { role: appRole, fullName };
+  return { role: appRole, fullName, avatarUrl };
 }
 
 /**
@@ -145,21 +169,31 @@ export async function requireUser(): Promise<User> {
 }
 
 /**
- * Enforces admin authorization on the server.
- * Fail-closed: guests redirect to `/auth`, non-admins redirect to `/`.
+ * Enforces RBAC admin authorization on the server.
+ * Fail-closed: guests redirect to `/auth`, non-admins (`role !== "admin"`) redirect to `/`.
  */
 export async function requireAdmin(): Promise<AuthenticatedUser> {
-  const user = await requireUser();
-  const { role, fullName } = await resolveVerifiedUserRole(user);
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect("/auth");
+  }
+
+  const { role, fullName, avatarUrl } = await resolveVerifiedUserRole(user);
 
   if (role !== "admin") {
-    redirect("/");
+    logSecurityEvent("auth.unauthorized_admin_attempt", {
+      userId: user.id,
+      role: role ?? "none",
+    });
+    redirect("/403");
   }
 
   return {
     id: user.id,
     email: user.email ?? null,
     fullName,
+    avatarUrl,
+    lastSignInAt: user.last_sign_in_at ?? null,
     role,
   };
 }

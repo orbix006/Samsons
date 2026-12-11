@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { X } from "lucide-react";
+import { Clock, X } from "lucide-react";
 import Link from "next/link";
 import { AuthCard } from "@/components/auth/auth-card";
 import { siteConfig } from "@/lib/config/site";
@@ -10,11 +11,41 @@ export const metadata: Metadata = {
     "Sign in or create your Music Academy account to access lessons and studio sessions.",
 };
 
+async function SessionReasonBanner({
+  searchParamsPromise,
+}: {
+  searchParamsPromise: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParamsPromise;
+  const reason = Array.isArray(params?.reason)
+    ? params.reason[0]
+    : params?.reason;
+
+  if (reason !== "session_expired") {
+    return null;
+  }
+
+  return (
+    <div
+      role="status"
+      className="mb-5 flex items-start gap-2.5 rounded-[12px] border border-tan/60 bg-beige/75 px-3.5 py-2.5 text-xs leading-relaxed text-deep-navy"
+    >
+      <Clock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-brown" />
+      <p>
+        Your session has expired. Please sign in again.
+      </p>
+    </div>
+  );
+}
+
 /**
- * Direct `/auth` route matching the compact centered modal card design
- * (without the old split-screen left photo panel).
+ * Direct `/auth` route matching the compact centered modal card design.
  */
-export default function AuthPage() {
+export default function AuthPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <main className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden academy-surface-cream p-4 sm:p-6">
       <div
@@ -30,6 +61,10 @@ export default function AuthPage() {
         >
           <X aria-hidden="true" className="h-4 w-4" strokeWidth={2.2} />
         </Link>
+
+        <Suspense fallback={null}>
+          <SessionReasonBanner searchParamsPromise={searchParams} />
+        </Suspense>
 
         <AuthCard variant="modal" headingAs="h1" />
       </div>

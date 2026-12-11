@@ -2,14 +2,18 @@
 
 import { useMemo, useState, useTransition } from "react";
 import {
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
+  FileText,
   Inbox,
+  Link2,
   Mail,
   MapPin,
   MessageCircle,
@@ -19,7 +23,6 @@ import {
   Sparkles,
   Trash2,
   X,
-  XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -37,7 +40,12 @@ import { LEAD_STATUSES } from "@/constants";
 import { deleteLeadAction, updateLeadAction } from "@/lib/admin/actions";
 import type { LeadRow } from "@/lib/supabase/admin-queries";
 import { cn } from "@/lib/utils/cn";
-import { buildTelHref, buildWhatsAppUrl, formatDate } from "@/lib/utils/format";
+import {
+  buildTelHref,
+  buildWhatsAppUrl,
+  formatDate,
+  sanitizeHttpUrl,
+} from "@/lib/utils/format";
 import type { LeadStatus } from "@/types";
 
 export interface LeadsManagerProps {
@@ -47,6 +55,10 @@ export interface LeadsManagerProps {
   schemaMissing: boolean;
   unconfigured: boolean;
 }
+
+type LeadSourceCategory = "form" | "link";
+type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
+type SortOption = "newest" | "oldest" | "alpha";
 
 const STATUS_LABELS: Record<LeadStatus, string> = {
   new: "New",
@@ -58,13 +70,13 @@ const STATUS_LABELS: Record<LeadStatus, string> = {
   closed: "Closed",
 };
 
-type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
-type SortOption = "newest" | "oldest" | "alpha";
-
 interface EditLeadFields {
   name: string;
   phone: string;
   email: string;
+  event_type: string;
+  event_name: string;
+  event_date: string;
   instrument: string;
   preferred: "offline" | "online";
   location: string;
@@ -77,6 +89,20 @@ function normalizeStatus(status: string): LeadStatus {
   return LEAD_STATUSES.includes(status as LeadStatus)
     ? (status as LeadStatus)
     : "new";
+}
+
+function resolveLeadSource(lead: LeadRow): LeadSourceCategory {
+  if (lead.lead_source === "link" || lead.source === "link_capture") {
+    return "link";
+  }
+  return "form";
+}
+
+function resolveFormOriginLabel(lead: LeadRow): string {
+  if (resolveLeadSource(lead) === "link") return "Booking Link";
+  if (lead.source === "popup") return "Popup Form";
+  if (lead.source === "event_inquiry") return "Event Inquiry Form";
+  return "Contact Us Form";
 }
 
 function escapeCsvCell(value: string | null | undefined): string {
@@ -101,13 +127,59 @@ function formatDateTime(iso: string): string {
   }
 }
 
+function formatEventDate(rawDate: string | null | undefined): string {
+  if (!rawDate?.trim()) return "Not Provided";
+  try {
+    const dt = new Date(`${rawDate.trim()}T00:00:00Z`);
+    if (Number.isNaN(dt.getTime())) return rawDate.trim();
+    return new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(dt);
+  } catch {
+    return rawDate.trim();
+  }
+}
+
+function displayOrNotProvided(val: string | null | undefined): string {
+  const trimmed = val?.trim();
+  return trimmed ? trimmed : "Not Provided";
+}
+
 function buildLeadWhatsAppUrl(lead: LeadRow): string | null {
+  if (!lead.phone?.trim()) return null;
   const digits = lead.phone.replace(/[^\d]/g, "");
+  if (!digits) return null;
   const normalizedPhone =
     digits.length === 10 && /^[6-9]/.test(digits) ? `91${digits}` : digits;
+  const subject =
+    lead.event_name?.trim() ||
+    lead.event_type?.trim() ||
+    lead.instrument?.trim() ||
+    "your enquiry";
+  const greetingName = lead.name?.trim() || "there";
   return buildWhatsAppUrl(
     normalizedPhone,
-    `Hi ${lead.name}, thank you for contacting Samson Music Academy regarding ${lead.instrument} classes.`,
+    `Hi ${greetingName}, thank you for contacting Samson Music Academy regarding ${subject}.`,
+  );
+}
+
+function LeadSourceBadge({ source }: { source: LeadSourceCategory }) {
+  if (source === "link") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-tan/55 bg-tan/15 px-2.5 py-0.5 text-[11px] font-semibold text-brown">
+        <Link2 aria-hidden="true" className="h-3 w-3" />
+        <span>Link</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-navy/25 bg-navy/10 px-2.5 py-0.5 text-[11px] font-semibold text-navy">
+      <FileText aria-hidden="true" className="h-3 w-3" />
+      <span>Form</span>
+    </span>
   );
 }
 
@@ -120,13 +192,11 @@ export function LeadsManager({
 }: LeadsManagerProps) {
   const router = useRouter();
 
+  const [sourceFilter, setSourceFilter] = useState<"all" | LeadSourceCategory>(
+    "all",
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | LeadStatus>("all");
-  const [instrumentFilter, setInstrumentFilter] = useState<string>("all");
-  const [preferredFilter, setPreferredFilter] = useState<
-    "all" | "online" | "offline"
-  >("all");
-  const [locationFilter, setLocationFilter] = useState<string>("all");
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -143,6 +213,9 @@ export function LeadsManager({
     name: "",
     phone: "",
     email: "",
+    event_type: "",
+    event_name: "",
+    event_date: "",
     instrument: "",
     preferred: "offline",
     location: "",
@@ -151,48 +224,31 @@ export function LeadsManager({
 
   const [deleteTarget, setDeleteTarget] = useState<LeadRow | null>(null);
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
+  const [sidePanelError, setSidePanelError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Dynamic Supabase KPI metrics
   const stats = useMemo(() => {
+    let formCount = 0;
+    let linkCount = 0;
     let newCount = 0;
-    let contactedCount = 0;
     let convertedCount = 0;
-    let closedCount = 0;
 
     for (const lead of initialLeads) {
+      if (resolveLeadSource(lead) === "link") linkCount += 1;
+      else formCount += 1;
+
       const s = normalizeStatus(lead.status);
       if (s === "new") newCount += 1;
-      else if (s === "contacted") contactedCount += 1;
       else if (s === "converted") convertedCount += 1;
-      else if (s === "closed") closedCount += 1;
     }
 
     return {
       total: initialLeads.length,
+      formCount,
+      linkCount,
       newCount,
-      contactedCount,
       convertedCount,
-      closedCount,
     };
-  }, [initialLeads]);
-
-  const instrumentOptions = useMemo(() => {
-    const seen = new Set<string>(classNames);
-    for (const lead of initialLeads) {
-      const inst = lead.instrument?.trim();
-      if (inst) seen.add(inst);
-    }
-    return Array.from(seen).sort((a, b) => a.localeCompare(b));
-  }, [classNames, initialLeads]);
-
-  const locationOptions = useMemo(() => {
-    const seen = new Set<string>();
-    for (const lead of initialLeads) {
-      const loc = lead.location?.trim();
-      if (loc) seen.add(loc);
-    }
-    return Array.from(seen).sort((a, b) => a.localeCompare(b));
   }, [initialLeads]);
 
   const filteredLeads = useMemo(() => {
@@ -207,20 +263,11 @@ export function LeadsManager({
       .slice(0, 10);
 
     const matched = initialLeads.filter((lead) => {
+      const leadSource = resolveLeadSource(lead);
+      if (sourceFilter !== "all" && leadSource !== sourceFilter) return false;
+
       const normalized = normalizeStatus(lead.status);
       if (statusFilter !== "all" && normalized !== statusFilter) return false;
-      if (instrumentFilter !== "all" && lead.instrument.trim() !== instrumentFilter) {
-        return false;
-      }
-      if (
-        preferredFilter !== "all" &&
-        lead.preferred.toLowerCase() !== preferredFilter
-      ) {
-        return false;
-      }
-      if (locationFilter !== "all" && lead.location.trim() !== locationFilter) {
-        return false;
-      }
 
       const leadDay = lead.created_at.slice(0, 10);
       if (datePreset === "today" && leadDay !== todayStr) return false;
@@ -232,16 +279,19 @@ export function LeadsManager({
       }
 
       if (!query) return true;
+      const nameStr = (lead.name ?? "").toLowerCase();
+      const emailStr = lead.email.toLowerCase();
+      const phoneStr = (lead.phone ?? "").toLowerCase();
       return (
-        lead.name.toLowerCase().includes(query) ||
-        lead.phone.toLowerCase().includes(query) ||
-        lead.email.toLowerCase().includes(query)
+        nameStr.includes(query) ||
+        emailStr.includes(query) ||
+        phoneStr.includes(query)
       );
     });
 
     return [...matched].sort((a, b) => {
       if (sortBy === "alpha") {
-        return a.name.localeCompare(b.name);
+        return (a.name ?? a.email).localeCompare(b.name ?? b.email);
       }
       const timeA = Date.parse(a.created_at) || 0;
       const timeB = Date.parse(b.created_at) || 0;
@@ -249,11 +299,9 @@ export function LeadsManager({
     });
   }, [
     initialLeads,
+    sourceFilter,
     searchQuery,
     statusFilter,
-    instrumentFilter,
-    preferredFilter,
-    locationFilter,
     datePreset,
     fromDate,
     toDate,
@@ -266,20 +314,16 @@ export function LeadsManager({
   const paginatedLeads = filteredLeads.slice(startIndex, startIndex + pageSize);
 
   const hasActiveFilters = Boolean(
+    sourceFilter !== "all" ||
     searchQuery.trim() ||
-      statusFilter !== "all" ||
-      instrumentFilter !== "all" ||
-      preferredFilter !== "all" ||
-      locationFilter !== "all" ||
-      datePreset !== "all",
+    statusFilter !== "all" ||
+    datePreset !== "all",
   );
 
   const resetFilters = () => {
+    setSourceFilter("all");
     setSearchQuery("");
     setStatusFilter("all");
-    setInstrumentFilter("all");
-    setPreferredFilter("all");
-    setLocationFilter("all");
     setDatePreset("all");
     setFromDate("");
     setToDate("");
@@ -291,13 +335,17 @@ export function LeadsManager({
     setEditStatus(normalizeStatus(lead.status));
     setEditNotes(lead.notes ?? "");
     setIsEditingFields(false);
+    setSidePanelError(null);
     setEditFields({
-      name: lead.name,
-      phone: lead.phone,
+      name: lead.name ?? "",
+      phone: lead.phone ?? "",
       email: lead.email,
-      instrument: lead.instrument,
+      event_type: lead.event_type ?? "",
+      event_name: lead.event_name ?? "",
+      event_date: lead.event_date ?? "",
+      instrument: lead.instrument ?? "",
       preferred: lead.preferred === "online" ? "online" : "offline",
-      location: lead.location,
+      location: lead.location ?? "",
       message: lead.message ?? "",
     });
   };
@@ -323,7 +371,9 @@ export function LeadsManager({
         setEditStatus(nextStatus);
       }
 
-      toast.success(`${lead.name} updated to ${STATUS_LABELS[nextStatus]}.`);
+      toast.success(
+        `${lead.name || lead.email} updated to ${STATUS_LABELS[nextStatus]}.`,
+      );
       router.refresh();
     });
   };
@@ -331,30 +381,36 @@ export function LeadsManager({
   const handleSaveSidePanel = (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedLead) return;
+    setSidePanelError(null);
 
     startTransition(async () => {
       const payload = isEditingFields
         ? {
-            id: selectedLead.id,
-            status: editStatus,
-            notes: editNotes,
-            name: editFields.name,
-            phone: editFields.phone,
-            email: editFields.email,
-            instrument: editFields.instrument,
-            preferred: editFields.preferred,
-            location: editFields.location,
-            message: editFields.message,
-          }
+          id: selectedLead.id,
+          status: editStatus,
+          notes: editNotes,
+          name: editFields.name || undefined,
+          phone: editFields.phone || undefined,
+          email: editFields.email,
+          event_type: editFields.event_type,
+          event_name: editFields.event_name,
+          event_date: editFields.event_date,
+          instrument: editFields.instrument,
+          preferred: editFields.preferred,
+          location: editFields.location,
+          message: editFields.message,
+        }
         : {
-            id: selectedLead.id,
-            status: editStatus,
-            notes: editNotes,
-          };
+          id: selectedLead.id,
+          status: editStatus,
+          notes: editNotes,
+        };
 
       const result = await updateLeadAction(payload);
       if (!result.ok) {
-        toast.error(result.error ?? "Unable to save lead changes.");
+        const message = result.error ?? "Unable to save lead changes.";
+        setSidePanelError(message);
+        toast.error(message);
         return;
       }
 
@@ -383,31 +439,39 @@ export function LeadsManager({
 
   const handleExportCsv = () => {
     const headers = [
-      "Student Name",
-      "Phone Number",
-      "Email Address",
-      "Instrument",
-      "Learning Preference",
-      "Location",
+      "Lead ID",
+      "Name",
+      "Email",
+      "Phone",
+      "Lead Source",
+      "Event Type",
+      "Event Name",
+      "Event Date",
       "Message",
-      "Submission Date",
+      "Destination URL",
+      "Date Received",
       "Lead Status",
       "Internal Notes",
-      "Source",
     ];
     const rows = filteredLeads.map((lead) =>
       [
-        escapeCsvCell(lead.name),
-        escapeCsvCell(lead.phone),
+        escapeCsvCell(lead.id),
+        escapeCsvCell(displayOrNotProvided(lead.name)),
         escapeCsvCell(lead.email),
-        escapeCsvCell(lead.instrument),
-        escapeCsvCell(lead.preferred),
-        escapeCsvCell(lead.location),
-        escapeCsvCell(lead.message),
+        escapeCsvCell(displayOrNotProvided(lead.phone)),
+        escapeCsvCell(resolveLeadSource(lead) === "link" ? "Link" : "Form"),
+        escapeCsvCell(
+          lead.event_type ||
+          (resolveLeadSource(lead) === "form" ? lead.instrument : null) ||
+          "Not Provided",
+        ),
+        escapeCsvCell(displayOrNotProvided(lead.event_name)),
+        escapeCsvCell(lead.event_date ?? "Not Provided"),
+        escapeCsvCell(displayOrNotProvided(lead.message)),
+        escapeCsvCell(lead.destination_url ?? "Not Provided"),
         escapeCsvCell(lead.created_at),
         escapeCsvCell(STATUS_LABELS[normalizeStatus(lead.status)]),
         escapeCsvCell(lead.notes),
-        escapeCsvCell(lead.source),
       ].join(","),
     );
     const csv = [headers.join(","), ...rows].join("\n");
@@ -420,22 +484,34 @@ export function LeadsManager({
     URL.revokeObjectURL(url);
   };
 
-  const selectedCallHref = selectedLead ? buildTelHref(selectedLead.phone) : null;
+  const selectedCallHref = selectedLead?.phone
+    ? buildTelHref(selectedLead.phone)
+    : null;
   const selectedWhatsAppHref = selectedLead
     ? buildLeadWhatsAppUrl(selectedLead)
     : null;
   const selectedEmailHref = selectedLead
     ? `mailto:${encodeURIComponent(selectedLead.email)}?subject=${encodeURIComponent(
-        `Samson Music Academy — ${selectedLead.instrument} Enquiry`,
-      )}`
+      `Samson Music Academy — ${selectedLead.event_name ||
+      selectedLead.event_type ||
+      selectedLead.instrument ||
+      "Enquiry Follow-up"
+      }`,
+    )}`
+    : null;
+  const selectedSourceCategory = selectedLead
+    ? resolveLeadSource(selectedLead)
+    : "form";
+  const selectedDestinationHref = selectedLead?.destination_url
+    ? sanitizeHttpUrl(selectedLead.destination_url)
     : null;
 
   return (
     <div className="space-y-7">
       <AdminPageHeader
-        eyebrow="Enquiries · leads"
+        eyebrow="Lead Tracking · Form & Link Leads"
         title="Leads Management"
-        description="Manage student enquiries captured from the Samson website, track follow-up stages, log private notes, and export reports."
+        description="Track every website enquiry (Contact Us, Popup, and Event forms) alongside consent-captured external booking link clicks in Supabase."
         actions={
           <Button
             type="button"
@@ -451,17 +527,33 @@ export function LeadsManager({
       />
 
       {initialError ? (
-        <ErrorBanner message={initialError} schemaMissing={schemaMissing} />
+        <ErrorBanner
+          message={initialError}
+          schemaMissing={schemaMissing}
+          onRetry={() => router.refresh()}
+        />
       ) : null}
 
-      {/* Top 5 Dynamic Statistic Cards */}
+      {/* Top KPI Cards (Total, Form Leads, Link Leads, New, Converted) */}
       <section aria-label="Lead pipeline metrics">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <StatCard
             label="Total Leads"
             value={schemaMissing || unconfigured ? null : stats.total}
-            sublabel="All enquiries in Supabase"
+            sublabel="Form & Link leads combined"
             icon={Inbox}
+          />
+          <StatCard
+            label="Form Leads"
+            value={schemaMissing || unconfigured ? null : stats.formCount}
+            sublabel="Contact, Popup & Event forms"
+            icon={FileText}
+          />
+          <StatCard
+            label="Link Leads"
+            value={schemaMissing || unconfigured ? null : stats.linkCount}
+            sublabel="Captured booking link clicks"
+            icon={Link2}
           />
           <StatCard
             label="New Leads"
@@ -470,30 +562,90 @@ export function LeadsManager({
             icon={Sparkles}
           />
           <StatCard
-            label="Contacted Leads"
-            value={schemaMissing || unconfigured ? null : stats.contactedCount}
-            sublabel="Initial outreach sent"
-            icon={Clock}
-          />
-          <StatCard
-            label="Converted Leads"
+            label="Converted"
             value={schemaMissing || unconfigured ? null : stats.convertedCount}
-            sublabel="Enrolled students"
+            sublabel="Confirmed bookings & students"
             icon={CheckCircle2}
-          />
-          <StatCard
-            label="Closed Leads"
-            value={schemaMissing || unconfigured ? null : stats.closedCount}
-            sublabel="Completed / archived"
-            icon={XCircle}
           />
         </div>
       </section>
 
-      {/* Search, Multi-Filters & Sort Toolbar */}
-      <div className="surface-card p-4 space-y-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
-          <div className="xl:col-span-4">
+      {/* Source Tabs (All / Form / Link), Search, Filters & Sort */}
+      <div className="surface-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sand/70 pb-3.5">
+          <div
+            role="group"
+            aria-label="Filter leads by source category"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {(
+              [
+                { id: "all", label: "All Leads", count: stats.total },
+                { id: "form", label: "Form Leads", count: stats.formCount },
+                { id: "link", label: "Link Leads", count: stats.linkCount },
+              ] as const
+            ).map((tab) => {
+              const active = sourceFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSourceFilter(tab.id);
+                    setPage(1);
+                  }}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "bg-navy text-cream shadow-soft"
+                      : "border border-sand bg-surface-elevated text-deep-navy hover:bg-beige",
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                      active ? "bg-cream/20 text-cream" : "bg-beige text-brown",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <label className="inline-flex items-center gap-2 text-muted">
+              <span>Sort:</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Sort leads"
+                className="rounded-[8px] border border-sand bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-deep-navy focus:border-navy focus:outline-none"
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="alpha">Name (A–Z)</option>
+              </select>
+            </label>
+
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brown hover:text-deep-navy"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="md:col-span-6">
             <Input
               type="search"
               value={searchQuery}
@@ -501,78 +653,35 @@ export function LeadsManager({
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, phone, or email..."
-              aria-label="Search leads by student name, phone, or email"
+              placeholder="Search leads by name, email, or phone number..."
+              aria-label="Search leads by name, email, or phone number"
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
 
-          <div className="xl:col-span-2">
-            <label htmlFor="filter-instrument" className="sr-only">
-              Filter by instrument
+          <div className="md:col-span-3">
+            <label htmlFor="filter-status" className="sr-only">
+              Filter by lead status
             </label>
             <select
-              id="filter-instrument"
-              value={instrumentFilter}
+              id="filter-status"
+              value={statusFilter}
               onChange={(e) => {
-                setInstrumentFilter(e.target.value);
+                setStatusFilter(e.target.value as "all" | LeadStatus);
                 setPage(1);
               }}
               className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none"
             >
-              <option value="all">All Instruments</option>
-              {instrumentOptions.map((inst) => (
-                <option key={inst} value={inst}>
-                  {inst}
+              <option value="all">All Statuses</option>
+              {LEAD_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {STATUS_LABELS[status]}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="xl:col-span-2">
-            <label htmlFor="filter-preference" className="sr-only">
-              Filter by learning preference
-            </label>
-            <select
-              id="filter-preference"
-              value={preferredFilter}
-              onChange={(e) => {
-                setPreferredFilter(
-                  e.target.value as "all" | "online" | "offline",
-                );
-                setPage(1);
-              }}
-              className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none"
-            >
-              <option value="all">Online &amp; Offline</option>
-              <option value="offline">Offline (Studio)</option>
-              <option value="online">Online</option>
-            </select>
-          </div>
-
-          <div className="xl:col-span-2">
-            <label htmlFor="filter-location" className="sr-only">
-              Filter by location
-            </label>
-            <select
-              id="filter-location"
-              value={locationFilter}
-              onChange={(e) => {
-                setLocationFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none"
-            >
-              <option value="all">All Locations</option>
-              {locationOptions.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="xl:col-span-2">
+          <div className="md:col-span-3">
             <label htmlFor="filter-date" className="sr-only">
               Filter by submission date
             </label>
@@ -595,108 +704,48 @@ export function LeadsManager({
         </div>
 
         {datePreset === "custom" ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-sand/70 pt-3 sm:grid-cols-2 md:max-w-lg">
-            <Input
-              label="From Date"
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
-                setPage(1);
-              }}
-            />
-            <Input
-              label="To Date"
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-        ) : null}
-
-        <div className="flex flex-col gap-3 border-t border-sand/70 pt-3 lg:flex-row lg:items-center lg:justify-between">
-          <div
-            role="group"
-            aria-label="Filter leads by status"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {(["all", ...LEAD_STATUSES] as const).map((status) => {
-              const active = statusFilter === status;
-              const count =
-                status === "all"
-                  ? initialLeads.length
-                  : initialLeads.filter(
-                      (l) => normalizeStatus(l.status) === status,
-                    ).length;
-
-              return (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter(status);
-                    setPage(1);
-                  }}
-                  className={cn(
-                    "cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                    active
-                      ? "bg-navy text-cream shadow-soft"
-                      : "border border-sand bg-cream text-deep-navy hover:bg-beige",
-                  )}
-                >
-                  {status === "all" ? "All" : STATUS_LABELS[status]} ({count})
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brown hover:text-navy"
-              >
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Reset filters</span>
-              </button>
-            ) : (
-              <span />
-            )}
-
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <label className="inline-flex items-center gap-2 text-xs text-muted">
-              <span>Sort:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                aria-label="Sort leads"
-                className="rounded-[8px] border border-sand bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-deep-navy focus:border-navy focus:outline-none"
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-                <option value="alpha">Alphabetical (A–Z)</option>
-              </select>
+              <span>From:</span>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-[8px] border border-sand bg-surface-elevated px-2.5 py-1.5 text-xs text-deep-navy"
+              />
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-muted">
+              <span>To:</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-[8px] border border-sand bg-surface-elevated px-2.5 py-1.5 text-xs text-deep-navy"
+              />
             </label>
           </div>
-        </div>
+        ) : null}
       </div>
 
-      {/* Empty State or 9-Column Leads Table */}
-      {filteredLeads.length === 0 ? (
+      {/* Empty State or 10-Column Responsive Leads Table (hidden when load error banner is shown) */}
+      {initialError && initialLeads.length === 0 ? null : filteredLeads.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title={
             initialLeads.length === 0
-              ? "No enquiries recorded yet"
-              : "No matching leads found"
+              ? "No enquiries have been received yet."
+              : "No results found."
           }
           description={
             initialLeads.length === 0
-              ? "Enquiries submitted through the Samson homepage and trial popup are stored in Supabase `leads` and appear here automatically."
-              : "Adjust your search, instrument, preference, location, status, or date filters."
+              ? "Form enquiries (Contact Us, Popup, Event Forms) and consented external booking link clicks will appear here automatically."
+              : "Try adjusting your search or filters."
           }
           action={
             hasActiveFilters ? (
@@ -706,33 +755,40 @@ export function LeadsManager({
                 size="sm"
                 onClick={resetFilters}
               >
-                Reset All Filters
+                Reset Filters
               </Button>
             ) : null
           }
         />
       ) : (
         <div className="surface-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
+          {/* Desktop / Tablet 10-Column Table */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[1140px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-sand bg-beige/45 text-[11px] font-semibold uppercase tracking-[0.14em] text-brown">
-                  <th className="px-4 py-3.5">Student Name</th>
-                  <th className="px-4 py-3.5">Phone Number</th>
-                  <th className="px-4 py-3.5">Email Address</th>
-                  <th className="px-4 py-3.5">Instrument</th>
-                  <th className="px-4 py-3.5">Learning Preference</th>
-                  <th className="px-4 py-3.5">Location</th>
-                  <th className="px-4 py-3.5">Submission Date</th>
-                  <th className="px-4 py-3.5">Lead Status</th>
+                <tr className="border-b border-sand bg-beige/45 text-[11px] font-semibold uppercase tracking-[0.13em] text-brown">
+                  <th className="px-4 py-3.5">Lead ID</th>
+                  <th className="px-4 py-3.5">Name</th>
+                  <th className="px-4 py-3.5">Email</th>
+                  <th className="px-4 py-3.5">Phone</th>
+                  <th className="px-4 py-3.5">Lead Source</th>
+                  <th className="px-4 py-3.5">Event Type</th>
+                  <th className="px-4 py-3.5">Event Name</th>
+                  <th className="px-4 py-3.5">Event Date</th>
+                  <th className="px-4 py-3.5">Date Received</th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand/70">
                 {paginatedLeads.map((lead) => {
+                  const sourceCat = resolveLeadSource(lead);
                   const status = normalizeStatus(lead.status);
                   const isRowUpdating = isPending && updatingLeadId === lead.id;
-                  const telHref = buildTelHref(lead.phone);
+                  const telHref = lead.phone ? buildTelHref(lead.phone) : null;
+                  const eventTypeDisplay =
+                    sourceCat === "link"
+                      ? lead.event_type || "Not Provided"
+                      : lead.event_type || lead.instrument || "Not Provided";
 
                   return (
                     <tr
@@ -740,29 +796,18 @@ export function LeadsManager({
                       onClick={() => openLeadSidePanel(lead)}
                       className="cursor-pointer transition-colors hover:bg-beige/35"
                     >
-                      <td className="px-4 py-3.5 align-middle">
-                        <p className="font-medium text-deep-navy">
-                          {lead.name}
-                        </p>
-                        <p className="text-[11px] text-muted">
-                          {lead.source === "popup" ? "Popup Form" : "Contact Form"}
-                        </p>
+                      <td
+                        className="px-4 py-3.5 align-middle font-mono text-xs text-muted whitespace-nowrap"
+                        title={lead.id}
+                      >
+                        #{lead.id.slice(0, 8)}
                       </td>
 
-                      <td
-                        className="px-4 py-3.5 align-middle text-xs whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {telHref ? (
-                          <a
-                            href={telHref}
-                            className="font-medium text-deep-navy underline-offset-2 hover:text-brown hover:underline"
-                          >
-                            {lead.phone}
-                          </a>
-                        ) : (
-                          <span>{lead.phone}</span>
-                        )}
+                      <td className="px-4 py-3.5 align-middle">
+                        <p className="font-medium text-deep-navy">
+                          {displayOrNotProvided(lead.name)}
+                        </p>
+                        <StatusBadge tone={status} className="mt-1" />
                       </td>
 
                       <td
@@ -777,49 +822,40 @@ export function LeadsManager({
                         </a>
                       </td>
 
-                      <td className="px-4 py-3.5 align-middle text-xs font-medium text-deep-navy">
-                        {lead.instrument}
+                      <td
+                        className="px-4 py-3.5 align-middle text-xs whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {telHref && lead.phone ? (
+                          <a
+                            href={telHref}
+                            className="font-medium text-deep-navy underline-offset-2 hover:text-brown hover:underline"
+                          >
+                            {lead.phone}
+                          </a>
+                        ) : (
+                          <span className="text-muted">Not Provided</span>
+                        )}
                       </td>
 
-                      <td className="px-4 py-3.5 align-middle">
-                        <span className="inline-flex rounded-full border border-sand bg-beige/70 px-2.5 py-0.5 text-[11px] font-medium capitalize text-deep-navy">
-                          {lead.preferred}
-                        </span>
+                      <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                        <LeadSourceBadge source={sourceCat} />
                       </td>
 
-                      <td className="px-4 py-3.5 align-middle text-xs text-muted">
-                        {lead.location}
+                      <td className="px-4 py-3.5 align-middle text-xs text-deep-navy">
+                        {eventTypeDisplay}
+                      </td>
+
+                      <td className="px-4 py-3.5 align-middle text-xs text-deep-navy">
+                        {displayOrNotProvided(lead.event_name)}
                       </td>
 
                       <td className="px-4 py-3.5 align-middle text-xs text-muted whitespace-nowrap">
-                        {formatDate(lead.created_at)}
+                        {formatEventDate(lead.event_date)}
                       </td>
 
-                      <td
-                        className="px-4 py-3.5 align-middle"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex flex-col gap-1">
-                          <StatusBadge tone={status} />
-                          <select
-                            aria-label={`Change status for ${lead.name}`}
-                            disabled={isRowUpdating}
-                            value={status}
-                            onChange={(e) =>
-                              handleQuickStatusChange(
-                                lead,
-                                e.target.value as LeadStatus,
-                              )
-                            }
-                            className="max-w-[165px] rounded-[8px] border border-sand bg-surface-elevated px-2 py-1 text-[11px] font-medium text-deep-navy focus:border-navy focus:outline-none disabled:opacity-50"
-                          >
-                            {LEAD_STATUSES.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {STATUS_LABELS[opt]}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                      <td className="px-4 py-3.5 align-middle text-xs text-muted whitespace-nowrap">
+                        {formatDateTime(lead.created_at)}
                       </td>
 
                       <td
@@ -829,9 +865,10 @@ export function LeadsManager({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            disabled={isRowUpdating}
                             onClick={() => openLeadSidePanel(lead)}
-                            aria-label={`View profile for ${lead.name}`}
-                            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-sand bg-surface-elevated px-2.5 text-xs font-medium text-deep-navy hover:border-tan hover:bg-beige"
+                            aria-label={`View lead ${lead.name || lead.email}`}
+                            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-sand bg-surface-elevated px-2.5 text-xs font-medium text-deep-navy hover:border-tan hover:bg-beige disabled:opacity-50"
                           >
                             <Eye aria-hidden="true" className="h-3.5 w-3.5" />
                             <span>View</span>
@@ -841,8 +878,8 @@ export function LeadsManager({
                             type="button"
                             disabled={isPending}
                             onClick={() => setDeleteTarget(lead)}
-                            aria-label={`Delete lead from ${lead.name}`}
-                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error hover:border-error/45 hover:bg-error/10"
+                            aria-label={`Delete lead ${lead.name || lead.email}`}
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error hover:border-error/45 hover:bg-error/10 disabled:opacity-50"
                           >
                             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
@@ -853,6 +890,100 @@ export function LeadsManager({
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Card Layout */}
+          <div className="divide-y divide-sand/70 md:hidden">
+            {paginatedLeads.map((lead) => {
+              const sourceCat = resolveLeadSource(lead);
+              const status = normalizeStatus(lead.status);
+              const isRowUpdating = isPending && updatingLeadId === lead.id;
+              const telHref = lead.phone ? buildTelHref(lead.phone) : null;
+              const eventTypeDisplay =
+                sourceCat === "link"
+                  ? lead.event_type || "Not Provided"
+                  : lead.event_type || lead.instrument || "Not Provided";
+
+              return (
+                <article
+                  key={lead.id}
+                  onClick={() => openLeadSidePanel(lead)}
+                  className="cursor-pointer space-y-2.5 p-4 transition-colors hover:bg-beige/35"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-deep-navy">
+                        {displayOrNotProvided(lead.name)}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted">
+                        #{lead.id.slice(0, 8)} · {formatDateTime(lead.created_at)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <LeadSourceBadge source={sourceCat} />
+                      <StatusBadge tone={status} />
+                    </div>
+                  </div>
+
+                  <div
+                    className="space-y-1 text-xs text-muted"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <p className="break-all">
+                      <span className="font-medium text-brown">Email: </span>
+                      <a
+                        href={`mailto:${lead.email}`}
+                        className="text-deep-navy underline-offset-2 hover:underline"
+                      >
+                        {lead.email}
+                      </a>
+                    </p>
+                    <p>
+                      <span className="font-medium text-brown">Phone: </span>
+                      {telHref && lead.phone ? (
+                        <a
+                          href={telHref}
+                          className="font-medium text-deep-navy underline-offset-2 hover:underline"
+                        >
+                          {lead.phone}
+                        </a>
+                      ) : (
+                        <span>Not Provided</span>
+                      )}
+                    </p>
+                    <p>
+                      <span className="font-medium text-brown">Enquiry: </span>
+                      <span className="text-deep-navy">{eventTypeDisplay}</span>
+                    </p>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-end gap-2 pt-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      disabled={isRowUpdating}
+                      onClick={() => openLeadSidePanel(lead)}
+                      aria-label={`View lead ${lead.name || lead.email}`}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-sand bg-surface-elevated px-2.5 text-xs font-medium text-deep-navy hover:border-tan hover:bg-beige disabled:opacity-50"
+                    >
+                      <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>View</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => setDeleteTarget(lead)}
+                      aria-label={`Delete lead ${lead.name || lead.email}`}
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error hover:border-error/45 hover:bg-error/10 disabled:opacity-50"
+                    >
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
 
           {/* Pagination Controls */}
@@ -920,28 +1051,35 @@ export function LeadsManager({
         </div>
       )}
 
-      {/* Detailed Lead Information Slide-Over Side Panel */}
+      {/* Detailed Lead Information Side Panel */}
       <AdminSidePanel
         isOpen={Boolean(selectedLead)}
         onClose={() => !isPending && setSelectedLead(null)}
-        title={selectedLead ? selectedLead.name : "Lead Details"}
+        title={
+          selectedLead
+            ? selectedLead.name || selectedLead.email
+            : "Lead Details"
+        }
         subtitle={
           selectedLead
-            ? `Submitted ${formatDateTime(selectedLead.created_at)} · ${
-                selectedLead.source === "popup"
-                  ? "Popup Form"
-                  : "Website Contact Form"
-              }`
+            ? `#${selectedLead.id.slice(0, 8)} · ${resolveFormOriginLabel(selectedLead)} · ${formatDateTime(selectedLead.created_at)}`
             : undefined
         }
         headerActions={
           selectedLead ? (
-            <StatusBadge tone={normalizeStatus(selectedLead.status)} />
+            <div className="flex items-center gap-2">
+              <LeadSourceBadge source={selectedSourceCategory} />
+              <StatusBadge tone={normalizeStatus(selectedLead.status)} />
+            </div>
           ) : null
         }
       >
         {selectedLead ? (
           <form onSubmit={handleSaveSidePanel} className="space-y-6">
+            {sidePanelError ? (
+              <ErrorBanner title="Validation or Save Error" message={sidePanelError} />
+            ) : null}
+
             {/* Quick Contact Actions */}
             <div className="grid grid-cols-3 gap-2.5">
               {selectedCallHref ? (
@@ -959,7 +1097,7 @@ export function LeadsManager({
                   href={selectedWhatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-[12px] border border-[#25D366]/45 bg-[#25D366]/10 px-3 py-3 text-xs font-medium text-[#1b8c45] transition-colors hover:bg-[#25D366]/18"
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-[12px] border border-success/40 bg-success/10 px-3 py-3 text-xs font-medium text-success transition-colors hover:bg-success/18"
                 >
                   <MessageCircle aria-hidden="true" className="h-4 w-4" />
                   <span>WhatsApp</span>
@@ -981,7 +1119,9 @@ export function LeadsManager({
             <div className="rounded-[12px] border border-sand bg-beige/25 p-4 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-[0.16em] text-brown">
-                  Student Enquiry Profile
+                  {selectedSourceCategory === "link"
+                    ? "Link Lead Details"
+                    : "Form Lead Details"}
                 </span>
                 <button
                   type="button"
@@ -990,7 +1130,7 @@ export function LeadsManager({
                 >
                   <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                   <span>
-                    {isEditingFields ? "Cancel Edit" : "Edit Lead Information"}
+                    {isEditingFields ? "Cancel Edit" : "Edit Lead Info"}
                   </span>
                 </button>
               </div>
@@ -999,7 +1139,6 @@ export function LeadsManager({
                 <div className="space-y-3">
                   <Input
                     label="Full Name"
-                    required
                     value={editFields.name}
                     onChange={(e) =>
                       setEditFields((prev) => ({ ...prev, name: e.target.value }))
@@ -1008,7 +1147,6 @@ export function LeadsManager({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Input
                       label="Phone Number"
-                      required
                       value={editFields.phone}
                       onChange={(e) =>
                         setEditFields((prev) => ({
@@ -1032,8 +1170,40 @@ export function LeadsManager({
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Input
-                      label="Selected Instrument"
-                      required
+                      label="Event Type"
+                      value={editFields.event_type}
+                      onChange={(e) =>
+                        setEditFields((prev) => ({
+                          ...prev,
+                          event_type: e.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Event Name"
+                      value={editFields.event_name}
+                      onChange={(e) =>
+                        setEditFields((prev) => ({
+                          ...prev,
+                          event_name: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Event Date"
+                      type="date"
+                      value={editFields.event_date}
+                      onChange={(e) =>
+                        setEditFields((prev) => ({
+                          ...prev,
+                          event_date: e.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Instrument"
                       value={editFields.instrument}
                       onChange={(e) =>
                         setEditFields((prev) => ({
@@ -1041,34 +1211,11 @@ export function LeadsManager({
                           instrument: e.target.value,
                         }))
                       }
+                      placeholder={classNames[0] ?? "Piano / Guitar..."}
                     />
-                    <div>
-                      <label
-                        htmlFor="edit-lead-pref"
-                        className="mb-1.5 block text-sm font-medium text-deep-navy"
-                      >
-                        Learning Preference
-                      </label>
-                      <select
-                        id="edit-lead-pref"
-                        value={editFields.preferred}
-                        onChange={(e) =>
-                          setEditFields((prev) => ({
-                            ...prev,
-                            preferred:
-                              e.target.value === "online" ? "online" : "offline",
-                          }))
-                        }
-                        className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy"
-                      >
-                        <option value="offline">Offline</option>
-                        <option value="online">Online</option>
-                      </select>
-                    </div>
                   </div>
                   <Input
                     label="City / Location"
-                    required
                     value={editFields.location}
                     onChange={(e) =>
                       setEditFields((prev) => ({
@@ -1098,30 +1245,20 @@ export function LeadsManager({
                     />
                   </div>
                 </div>
-              ) : (
+              ) : selectedSourceCategory === "link" ? (
                 <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
                     <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
-                      Phone Number
+                      Name
                     </dt>
                     <dd className="mt-1 font-medium text-deep-navy">
-                      {selectedCallHref ? (
-                        <a
-                          href={selectedCallHref}
-                          className="inline-flex items-center gap-1 hover:text-brown hover:underline"
-                        >
-                          <Phone aria-hidden="true" className="h-3 w-3 text-brown" />
-                          <span>{selectedLead.phone}</span>
-                        </a>
-                      ) : (
-                        selectedLead.phone
-                      )}
+                      {displayOrNotProvided(selectedLead.name)}
                     </dd>
                   </div>
 
                   <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
                     <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
-                      Email Address
+                      Email
                     </dt>
                     <dd className="mt-1 font-medium text-deep-navy break-all">
                       <a
@@ -1135,31 +1272,171 @@ export function LeadsManager({
 
                   <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
                     <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
-                      Instrument &amp; Preference
+                      Phone Number
                     </dt>
                     <dd className="mt-1 font-medium text-deep-navy">
-                      {selectedLead.instrument} ·{" "}
-                      <span className="capitalize">{selectedLead.preferred}</span>
+                      {selectedCallHref && selectedLead.phone ? (
+                        <a
+                          href={selectedCallHref}
+                          className="inline-flex items-center gap-1 hover:text-brown hover:underline"
+                        >
+                          <Phone aria-hidden="true" className="h-3 w-3 text-brown" />
+                          <span>{selectedLead.phone}</span>
+                        </a>
+                      ) : (
+                        <span className="text-muted">Not Provided</span>
+                      )}
                     </dd>
                   </div>
 
                   <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
                     <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
-                      City &amp; Location
+                      Event Name
                     </dt>
-                    <dd className="mt-1 inline-flex items-center gap-1 font-medium text-deep-navy">
-                      <MapPin aria-hidden="true" className="h-3 w-3 text-brown" />
-                      <span>{selectedLead.location}</span>
+                    <dd className="mt-1 font-medium text-deep-navy">
+                      {displayOrNotProvided(selectedLead.event_name)}
                     </dd>
                   </div>
 
                   <div className="sm:col-span-2 rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
                     <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
-                      Complete Inquiry Message
+                      Original Destination URL
+                    </dt>
+                    <dd className="mt-1 break-all font-medium text-deep-navy">
+                      {selectedDestinationHref ? (
+                        <a
+                          href={selectedDestinationHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-brown underline hover:text-deep-navy"
+                        >
+                          <span>{selectedDestinationHref}</span>
+                          <ExternalLink
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
+                        </a>
+                      ) : (
+                        <span className="text-muted">Not Provided</span>
+                      )}
+                    </dd>
+                  </div>
+
+                  <div className="sm:col-span-2 rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Submission Date
+                    </dt>
+                    <dd className="mt-1 inline-flex items-center gap-1.5 font-medium text-deep-navy">
+                      <Clock aria-hidden="true" className="h-3 w-3 text-brown" />
+                      <span>{formatDateTime(selectedLead.created_at)}</span>
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Name
+                    </dt>
+                    <dd className="mt-1 font-medium text-deep-navy">
+                      {displayOrNotProvided(selectedLead.name)}
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Phone
+                    </dt>
+                    <dd className="mt-1 font-medium text-deep-navy">
+                      {selectedCallHref && selectedLead.phone ? (
+                        <a
+                          href={selectedCallHref}
+                          className="inline-flex items-center gap-1 hover:text-brown hover:underline"
+                        >
+                          <Phone aria-hidden="true" className="h-3 w-3 text-brown" />
+                          <span>{selectedLead.phone}</span>
+                        </a>
+                      ) : (
+                        <span className="text-muted">Not Provided</span>
+                      )}
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Email
+                    </dt>
+                    <dd className="mt-1 font-medium text-deep-navy break-all">
+                      <a
+                        href={selectedEmailHref ?? `mailto:${selectedLead.email}`}
+                        className="hover:text-brown hover:underline"
+                      >
+                        {selectedLead.email}
+                      </a>
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Event Type
+                    </dt>
+                    <dd className="mt-1 font-medium text-deep-navy">
+                      {selectedLead.event_type ||
+                        selectedLead.instrument ||
+                        "Not Provided"}
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Event Name
+                    </dt>
+                    <dd className="mt-1 font-medium text-deep-navy">
+                      {displayOrNotProvided(selectedLead.event_name)}
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Event Date
+                    </dt>
+                    <dd className="mt-1 inline-flex items-center gap-1 font-medium text-deep-navy">
+                      <Calendar aria-hidden="true" className="h-3 w-3 text-brown" />
+                      <span>{formatEventDate(selectedLead.event_date)}</span>
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Submission Date
+                    </dt>
+                    <dd className="mt-1 inline-flex items-center gap-1 font-medium text-deep-navy">
+                      <Clock aria-hidden="true" className="h-3 w-3 text-brown" />
+                      <span>{formatDateTime(selectedLead.created_at)}</span>
+                    </dd>
+                  </div>
+
+                  <div className="rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Location / Mode
+                    </dt>
+                    <dd className="mt-1 inline-flex items-center gap-1 font-medium text-deep-navy">
+                      <MapPin aria-hidden="true" className="h-3 w-3 text-brown" />
+                      <span>
+                        {selectedLead.location || "Not Provided"}
+                        {selectedLead.preferred
+                          ? ` (${selectedLead.preferred})`
+                          : ""}
+                      </span>
+                    </dd>
+                  </div>
+
+                  <div className="sm:col-span-2 rounded-[8px] border border-sand/80 bg-surface-elevated p-3">
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-muted">
+                      Message
                     </dt>
                     <dd className="mt-1 leading-relaxed text-deep-navy whitespace-pre-wrap">
-                      {selectedLead.message?.trim() ||
-                        "No additional message included in this enquiry."}
+                      {selectedLead.message?.trim() || "Not Provided"}
                     </dd>
                   </div>
                 </dl>
@@ -1207,11 +1484,11 @@ export function LeadsManager({
               </label>
               <textarea
                 id="sidepanel-lead-notes"
-                rows={4}
+                rows={3}
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="Log phone outreach outcomes, trial class slot scheduled, fee discussion, or next steps..."
-                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
+                placeholder="Log follow-up calls, pricing quotes, scheduled dates, or internal notes..."
+                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
               />
             </div>
 
@@ -1252,8 +1529,8 @@ export function LeadsManager({
 
       <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        title={`Delete enquiry from "${deleteTarget?.name ?? ""}"?`}
-        description="This permanently deletes this student lead record and its internal notes from Supabase. Consider setting Lead Status to Closed if you prefer to retain history."
+        title={`Delete lead from "${deleteTarget?.name || deleteTarget?.email || ""}"?`}
+        description="This permanently deletes the lead record from Supabase. This action cannot be undone."
         confirmLabel="Delete Lead"
         isLoading={isPending}
         onConfirm={handleDeleteLead}

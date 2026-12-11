@@ -6,12 +6,19 @@ function redirectWithCookies(
   targetPath: string,
   request: NextRequest,
   sourceResponse: NextResponse,
+  query?: Record<string, string>,
 ): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = targetPath;
   url.search = "";
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      url.searchParams.set(k, v);
+    }
+  }
 
   const redirectResponse = NextResponse.redirect(url);
+  redirectResponse.headers.set("Cache-Control", "private, no-store, max-age=0");
   sourceResponse.cookies.getAll().forEach((cookie) => {
     redirectResponse.cookies.set(cookie);
   });
@@ -19,23 +26,33 @@ function redirectWithCookies(
 }
 
 /**
- * Next.js 16 Proxy for Supabase SSR cookie session refresh and
- * optimistic route redirects. Server Components and Server Actions
- * still enforce full authorization independently via `requireUser`/`requireAdmin`.
+ * Next.js 16 Proxy for Supabase SSR cookie session refresh, admin cache
+ * protection, and optimistic route redirects. Server Components and Server
+ * Actions independently enforce full RBAC via `requireAdmin`.
  */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const { pathname } = request.nextUrl;
 
+  const isAdminRoute = pathname.startsWith("/admin");
+
+  if (isAdminRoute) {
+    response.headers.set("Cache-Control", "private, no-store, max-age=0");
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseAnonKey) {
-    if (pathname.startsWith("/admin")) {
+    if (isAdminRoute) {
       return redirectWithCookies("/auth", request, response);
     }
     return response;
   }
+
+  const hadSupabaseCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-"));
 
   const supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
     cookies: {
@@ -48,6 +65,9 @@ export async function proxy(request: NextRequest) {
         });
 
         response = NextResponse.next({ request });
+        if (isAdminRoute) {
+          response.headers.set("Cache-Control", "private, no-store, max-age=0");
+        }
 
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
@@ -60,8 +80,17 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && pathname.startsWith("/admin")) {
-    return redirectWithCookies("/auth", request, response);
+  if (!user && isAdminRoute) {
+    return redirectWithCookies(
+      "/auth",
+      request,
+      response,
+      hadSupabaseCookie ? { reason: "session_expired" } : undefined,
+    );
+  }
+
+  if (user && pathname === "/admin/login") {
+    return redirectWithCookies("/admin", request, response);
   }
 
   if (user && pathname === "/auth") {

@@ -20,6 +20,7 @@ export interface ClassCardItem {
   shortDescription?: string;
   description: string;
   images: string[];
+  imageObjectPosition?: string;
   category?: string;
   level?: string;
   instructorName?: string;
@@ -41,6 +42,11 @@ export interface ClassCardProps {
 
 const HOVER_ADVANCE_MS = 2400;
 const SWIPE_THRESHOLD_PX = 36;
+
+function isNextImageConfiguredSrc(src: string): boolean {
+  if (src.startsWith("/")) return !src.startsWith("//");
+  return src.includes(".supabase.co/storage/v1/object/public/");
+}
 
 export function ClassCard({ item, index }: ClassCardProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -164,7 +170,13 @@ export function ClassCard({ item, index }: ClassCardProps) {
             src={images[0]}
             alt={item.name}
             fill
+            unoptimized={!isNextImageConfiguredSrc(images[0])}
             sizes="(min-width: 1024px) 30vw, (min-width: 768px) 46vw, 100vw"
+            style={
+              item.imageObjectPosition
+                ? { objectPosition: item.imageObjectPosition }
+                : undefined
+            }
             className="object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
         ) : (
@@ -184,8 +196,14 @@ export function ClassCard({ item, index }: ClassCardProps) {
                     src={src}
                     alt={`${item.name} — view ${slideIndex + 1}`}
                     fill
+                    unoptimized={!isNextImageConfiguredSrc(src)}
                     loading="lazy"
                     sizes="(min-width: 1024px) 30vw, (min-width: 768px) 46vw, 100vw"
+                    style={
+                      item.imageObjectPosition
+                        ? { objectPosition: item.imageObjectPosition }
+                        : undefined
+                    }
                     className="object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   />
                 </div>

@@ -1,8 +1,11 @@
 export {
   AnalyticsChart,
   AnalyticsChartSkeleton,
+  InstrumentDistributionChart,
+  InstrumentDistributionChartSkeleton,
   type AnalyticsChartProps,
   type AnalyticsPoint,
+  type InstrumentDistributionChartProps,
 } from "@/components/admin/analytics-chart";
 export {
   AdminSidePanel,
@@ -19,6 +22,7 @@ export {
 } from "@/components/admin/admin-page-header";
 export {
   AdminShell,
+  type AdminNotificationItem,
   type AdminShellProps,
   type AdminShellUser,
 } from "@/components/admin/admin-shell";

@@ -196,7 +196,6 @@ async function uploadImageToStorage(
 export function ClassesManager({
   initialClasses,
   leadCountByClass,
-  extendedSchemaMissing,
   initialError,
   schemaMissing,
   unconfigured,
@@ -626,9 +625,9 @@ export function ClassesManager({
   return (
     <div className="space-y-7">
       <AdminPageHeader
-        eyebrow="Curriculum · music_classes"
-        title="Classes Management"
-        description="Manage published courses, drafts, class imagery, and instrument details synced directly with the Samson website."
+        eyebrow="Class Management"
+        title="Class Management"
+        description="Manage published classes, drafts, class imagery, and instrument details synced directly with the Samson website."
         actions={
           <Button
             type="button"
@@ -644,24 +643,19 @@ export function ClassesManager({
       />
 
       {initialError ? (
-        <ErrorBanner message={initialError} schemaMissing={schemaMissing} />
-      ) : null}
-
-      {extendedSchemaMissing ? (
         <ErrorBanner
-          schemaMissing
-          title="Database Migration Required for New Fields"
-          message="Your existing `music_classes` table is missing one or more extended columns (`short_description`, `instrument_name`, `instrument_description`, `instrument_image`, `instrument_info`). Run migrations `003_music_classes_extended_fields.sql` and `005_music_classes_instrument_and_timestamps.sql` in your Supabase SQL Editor."
+          message={initialError}
+          onRetry={() => router.refresh()}
         />
       ) : null}
 
-      {/* Classes Dashboard Summary KPI Cards */}
-      <section aria-label="Classes summary metrics">
+      {/* Class Management Summary KPI Cards */}
+      <section aria-label="Class management summary metrics">
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
           <StatCard
             label="Total Classes"
             value={unconfigured || schemaMissing ? null : totalCount}
-            sublabel="Stored in music_classes table"
+            sublabel="Published & draft classes"
             icon={Music2}
           />
           <StatCard
@@ -795,19 +789,19 @@ export function ClassesManager({
         </div>
       </div>
 
-      {/* Empty State or Table / Cards */}
-      {filteredClasses.length === 0 ? (
+      {/* Empty State or Table / Cards (never masquerade load errors as empty) */}
+      {initialError && initialClasses.length === 0 ? null : filteredClasses.length === 0 ? (
         <EmptyState
           icon={Music2}
           title={
             initialClasses.length === 0
-              ? "No classes stored in Supabase yet"
-              : "No classes match your filters"
+              ? "No classes available yet."
+              : "No results found."
           }
           description={
             initialClasses.length === 0
-              ? "Add your first class using the Add Class button to publish live courses to the Samson public website."
-              : "Try adjusting the title search, instrument filter, or publication status filter."
+              ? "Add your first class to publish courses and instruments on the Samson website."
+              : "Try adjusting your search or filters."
           }
           action={
             initialClasses.length === 0 && !unconfigured ? (
@@ -819,6 +813,19 @@ export function ClassesManager({
                 onClick={openCreateModal}
               >
                 Add First Class
+              </Button>
+            ) : initialClasses.length > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setInstrumentFilter("all");
+                  setStatusFilter("all");
+                }}
+              >
+                Reset Filters
               </Button>
             ) : null
           }
@@ -1023,8 +1030,9 @@ export function ClassesManager({
                       <button
                         type="button"
                         onClick={() => openRowPreview(item)}
+                        title="Preview on public website"
                         aria-label={`Preview ${item.name}`}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige"
                       >
                         <MonitorPlay aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
@@ -1032,12 +1040,13 @@ export function ClassesManager({
                         type="button"
                         disabled={isPending}
                         onClick={() => handleToggleActive(item)}
+                        title={item.is_active ? "Unpublish (Draft)" : "Publish"}
                         aria-label={
                           item.is_active
                             ? `Unpublish ${item.name}`
                             : `Publish ${item.name}`
                         }
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige disabled:opacity-50"
                       >
                         {item.is_active ? (
                           <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1049,8 +1058,9 @@ export function ClassesManager({
                         type="button"
                         disabled={isPending}
                         onClick={() => openEditModal(item)}
+                        title="Edit class"
                         aria-label={`Edit ${item.name}`}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige disabled:opacity-50"
                       >
                         <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
@@ -1058,8 +1068,9 @@ export function ClassesManager({
                         type="button"
                         disabled={isPending}
                         onClick={() => setDeleteTarget(item)}
+                        title="Delete class"
                         aria-label={`Delete ${item.name}`}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error hover:bg-error/10"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error transition-colors hover:border-error/45 hover:bg-error/10 disabled:opacity-50"
                       >
                         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
@@ -1126,7 +1137,7 @@ export function ClassesManager({
                   }))
                 }
                 placeholder="Brief one-sentence overview displayed on class cards..."
-                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
+                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
               />
             </div>
 
@@ -1149,15 +1160,15 @@ export function ClassesManager({
                   }))
                 }
                 placeholder="Full curriculum objectives, technique coverage, and student outcomes..."
-                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
+                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
               />
             </div>
           </fieldset>
 
-          {/* 2. Class Image */}
+          {/* 2. Class Images */}
           <fieldset className="space-y-3 rounded-[12px] border border-sand bg-beige/35 p-4">
             <legend className="px-1 text-xs font-semibold uppercase tracking-[0.16em] text-brown">
-              2. Class Image (Supabase Storage)
+              2. Class Images
             </legend>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -7,6 +7,10 @@ import Image from "next/image";
 import { toast } from "sonner";
 import { useLoaderState } from "@/components/layout/loader-context";
 import { Button, Eyebrow } from "@/components/ui";
+import {
+  getDefaultHomepageContent,
+  type CmsHomepageContent,
+} from "@/lib/cms/defaults";
 import { cn } from "@/lib/utils/cn";
 
 interface HeroSlide {
@@ -17,41 +21,40 @@ interface HeroSlide {
   scrimTintClassName: string;
 }
 
-const HERO_SLIDES: readonly HeroSlide[] = [
-  {
-    src: "/images/music-hero-background.webp",
-    alt: "Deep navy conservatory backdrop adorned with drifting antique gold musical notes",
-    imageClassName:
-      "object-cover object-[84%_center] sm:object-[78%_center] lg:object-center",
-    motionClassName: "hero-ken-burns-a",
-    scrimTintClassName: "bg-deep-navy/10",
-  },
-  {
-    src: "/images/studio/studio-recital-hall.webp",
-    alt: "Daylight timber recital hall with grand piano and warm walnut panelling",
-    imageClassName: "object-cover object-center",
-    motionClassName: "hero-ken-burns-b",
-    scrimTintClassName: "bg-deep-navy/68",
-  },
-  {
-    src: "/images/classes/class-piano.webp",
-    alt: "Musician practicing at a warm acoustic grand piano beside sunlit conservatory windows",
-    imageClassName: "object-cover object-center",
-    motionClassName: "hero-ken-burns-a",
-    scrimTintClassName: "bg-deep-navy/70",
-  },
-  {
-    src: "/images/studio/studio-recording-suite.webp",
-    alt: "Boutique acoustic recording and mixing suite in midnight navy and brushed walnut",
-    imageClassName: "object-cover object-center",
-    motionClassName: "hero-ken-burns-b",
-    scrimTintClassName: "bg-deep-navy/68",
-  },
-] as const;
+export interface HeroSectionProps {
+  content?: CmsHomepageContent;
+}
+
+function isNextImageConfiguredSrc(src: string): boolean {
+  if (src.startsWith("/")) return !src.startsWith("//");
+  return src.includes(".supabase.co/storage/v1/object/public/");
+}
 
 const HERO_SLIDE_INTERVAL_MS = 8500;
 
-export function HeroSection() {
+export function HeroSection({ content }: HeroSectionProps = {}) {
+  const cms = content ?? getDefaultHomepageContent();
+  const slides: readonly HeroSlide[] = (
+    cms.backgroundImages.length > 0
+      ? cms.backgroundImages
+      : getDefaultHomepageContent().backgroundImages
+  ).map((img, index) => ({
+    src: img.src,
+    alt: img.alt,
+    imageClassName:
+      index === 0
+        ? "object-cover object-[84%_center] sm:object-[78%_center] lg:object-center"
+        : "object-cover object-center",
+    motionClassName:
+      index % 2 === 0 ? "hero-ken-burns-a" : "hero-ken-burns-b",
+    scrimTintClassName:
+      index === 0
+        ? "bg-deep-navy/10"
+        : index === 2
+          ? "bg-deep-navy/70"
+          : "bg-deep-navy/68",
+  }));
+
   const sectionRef = useRef<HTMLElement>(null);
   const isHeroInView = useInView(sectionRef, { amount: 0.1 });
   const { isHeroReady } = useLoaderState();
@@ -60,39 +63,54 @@ export function HeroSection() {
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
 
   useEffect(() => {
-    if (prefersReducedMotion || !isHeroInView || HERO_SLIDES.length <= 1) {
+    if (prefersReducedMotion || !isHeroInView || slides.length <= 1) {
       return;
     }
 
     const timer = window.setInterval(() => {
-      setActiveSlideIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+      setActiveSlideIndex((prev) => (prev + 1) % slides.length);
     }, HERO_SLIDE_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [prefersReducedMotion, isHeroInView]);
+  }, [prefersReducedMotion, isHeroInView, slides.length]);
 
-  const currentSlideIndex = prefersReducedMotion ? 0 : activeSlideIndex;
+  const currentSlideIndex = prefersReducedMotion
+    ? 0
+    : activeSlideIndex % Math.max(1, slides.length);
 
-  const handleScrollAction = (sectionId: string, label: string) => {
-    const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+  const handleCtaAction = (rawHref: string, label: string) => {
+    const href = rawHref.trim() || "#contact";
+    if (href.startsWith("#")) {
+      const sectionId = href.slice(1);
+      const target = document.getElementById(sectionId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      toast(`${label} coming soon`, {
+        description:
+          "This section will be added in the upcoming build phase.",
+      });
       return;
     }
 
-    toast(`${label} coming soon`, {
-      description:
-        "This section will be added in the upcoming build phase.",
-    });
+    if (href.startsWith("http://") || href.startsWith("https://")) {
+      window.open(href, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    window.location.assign(href);
   };
 
   const headingLines = [
-    { key: "line-1", content: "Where Music" },
-    { key: "line-2", content: "Becomes" },
+    { key: "line-1", content: cms.headlineLine1 },
+    { key: "line-2", content: cms.headlineLine2 },
     {
       key: "line-3",
       content: (
-        <span className="italic font-medium text-tan">Your Language</span>
+        <span className="italic font-medium text-tan">
+          {cms.headlineAccent}
+        </span>
       ),
     },
   ];
@@ -106,13 +124,13 @@ export function HeroSection() {
     >
       {/* Live-Motion Cinematic Ken Burns Background Slider (begins immediately on load) */}
       <div aria-hidden="true" className="absolute inset-0 z-0 overflow-hidden">
-        {HERO_SLIDES.map((slide, index) => {
+        {slides.map((slide, index) => {
           const isActive = index === currentSlideIndex;
           const isPrimary = index === 0;
 
           return (
             <div
-              key={slide.src}
+              key={`${slide.src}-${index}`}
               className={cn(
                 "absolute inset-0 transition-opacity duration-[2200ms] ease-in-out motion-reduce:transition-none",
                 isActive ? "opacity-100" : "opacity-0",
@@ -128,8 +146,9 @@ export function HeroSection() {
                   src={slide.src}
                   alt={slide.alt}
                   fill
-                  priority={isPrimary}
-                  loading={isPrimary ? undefined : "lazy"}
+                  unoptimized={!isNextImageConfiguredSrc(slide.src)}
+                  loading={isPrimary ? "eager" : "lazy"}
+                  fetchPriority={isPrimary ? "high" : undefined}
                   quality={isPrimary ? 85 : 75}
                   sizes="100vw"
                   className={slide.imageClassName}
@@ -166,7 +185,7 @@ export function HeroSection() {
               animate={canReveal ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             >
-              <Eyebrow>MUSIC ACADEMY</Eyebrow>
+              <Eyebrow>{cms.eyebrow}</Eyebrow>
             </motion.div>
 
             {/* Editorial Line-by-Line Mask Reveal (<= 3 lines) */}
@@ -198,7 +217,7 @@ export function HeroSection() {
               ))}
             </h1>
 
-            <motion.p
+            <motion.div
               initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
               animate={canReveal ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
               transition={{
@@ -206,11 +225,33 @@ export function HeroSection() {
                 delay: canReveal ? 0.32 : 0,
                 ease: [0.22, 1, 0.36, 1],
               }}
-              className="mt-6 max-w-xl text-base leading-relaxed text-deep-navy/85 sm:text-lg"
+              className="mt-6 max-w-xl space-y-3 text-base leading-relaxed text-deep-navy/85 sm:text-lg"
             >
-              Learn piano, guitar, vocals, drums and more from passionate
-              mentors, in our studio or online.
-            </motion.p>
+              {cms.description
+                .split(/\n\n+/)
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+            </motion.div>
+
+            {cms.supportingText?.trim() ? (
+              <motion.p
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={
+                  canReveal ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }
+                }
+                transition={{
+                  duration: 0.5,
+                  delay: canReveal ? 0.38 : 0,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="mt-5 font-serif text-lg font-medium italic tracking-wide text-brown sm:text-xl"
+              >
+                {cms.supportingText}
+              </motion.p>
+            ) : null}
 
             {/* Primary & Secondary Buttons */}
             <motion.div
@@ -227,10 +268,12 @@ export function HeroSection() {
                 variant="primary"
                 size="lg"
                 rightIcon={<ArrowRight className="h-4 w-4" />}
-                onClick={() => handleScrollAction("classes", "Explore Classes")}
+                onClick={() =>
+                  handleCtaAction(cms.primaryCtaHref, cms.primaryCtaText)
+                }
                 className="w-full sm:w-auto"
               >
-                Explore Classes
+                {cms.primaryCtaText}
               </Button>
 
               <Button
@@ -238,11 +281,11 @@ export function HeroSection() {
                 size="lg"
                 leftIcon={<Music className="h-4 w-4" />}
                 onClick={() =>
-                  handleScrollAction("contact", "Book a Free Demo")
+                  handleCtaAction(cms.secondaryCtaHref, cms.secondaryCtaText)
                 }
                 className="w-full sm:w-auto"
               >
-                Book a Free Demo
+                {cms.secondaryCtaText}
               </Button>
             </motion.div>
           </div>
@@ -259,12 +302,14 @@ export function HeroSection() {
             className="flex justify-center lg:col-span-6 lg:justify-end"
           >
             <a
-              href="#studio"
+              href={cms.featuredLink}
               onClick={(event) => {
-                event.preventDefault();
-                handleScrollAction("studio", "Studio Showcase");
+                if (cms.featuredLink.startsWith("#")) {
+                  event.preventDefault();
+                  handleCtaAction(cms.featuredLink, cms.featuredSubtitle);
+                }
               }}
-              aria-label="Explore the acoustic recital room and studio spaces"
+              aria-label={`Explore ${cms.featuredSubtitle}`}
               className={cn(
                 "group relative block w-full max-w-[360px] rounded-t-[999px] rounded-b-[16px] border border-tan/45 bg-surface-elevated/45 p-2 shadow-[0_24px_56px_-16px_rgba(12,22,41,0.34)] backdrop-blur-[2px] transition-all duration-500 ease-out hover:border-tan/80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy sm:max-w-[420px] lg:max-w-[390px] xl:max-w-[420px]",
                 !prefersReducedMotion ? "hero-float-slow" : null,
@@ -272,10 +317,12 @@ export function HeroSection() {
             >
               <div className="relative aspect-[16/10] w-full overflow-hidden rounded-t-[999px] rounded-b-[12px] bg-[#0C1629] lg:aspect-[4/5]">
                 <Image
-                  src="/images/hero/auth-conservatory.jpg"
-                  alt="Sunlit conservatory recital room with grand piano and acoustic cello"
+                  src={cms.featuredImage}
+                  alt={cms.featuredImageAlt}
                   fill
-                  priority
+                  unoptimized={!isNextImageConfiguredSrc(cms.featuredImage)}
+                  loading="eager"
+                  fetchPriority="high"
                   quality={85}
                   sizes="(min-width: 1280px) 420px, (min-width: 1024px) 390px, (min-width: 640px) 420px, 92vw"
                   className="object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
@@ -294,10 +341,10 @@ export function HeroSection() {
                         aria-hidden="true"
                         className="inline-block h-px w-5 bg-tan"
                       />
-                      <span>THE CONSERVATORY</span>
+                      <span>{cms.featuredTitle}</span>
                     </p>
                     <p className="mt-1 font-serif text-lg font-medium italic leading-snug text-[#FAF6EE] sm:text-xl">
-                      Studio &amp; Recital Craft
+                      {cms.featuredSubtitle}
                     </p>
                   </div>
 

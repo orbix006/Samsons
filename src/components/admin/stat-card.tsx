@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 
@@ -8,6 +9,8 @@ export interface StatCardProps {
   sublabel: string;
   icon: LucideIcon;
   href?: string;
+  trendPct?: number | null;
+  trendLabel?: string;
 }
 
 export function StatCard({
@@ -16,8 +19,12 @@ export function StatCard({
   sublabel,
   icon: Icon,
   href,
+  trendPct = null,
+  trendLabel = "vs prev month",
 }: StatCardProps) {
   const displayValue = value === null || value === undefined ? "—" : value;
+  const hasTrend = typeof trendPct === "number" && Number.isFinite(trendPct);
+  const isPositiveTrend = hasTrend && trendPct >= 0;
 
   const content = (
     <div
@@ -37,18 +44,43 @@ export function StatCard({
         </span>
       </div>
 
-      <div>
-        <p className="font-serif text-3xl font-semibold tracking-tight text-deep-navy">
-          {displayValue}
-        </p>
-        <p className="mt-1 text-xs text-muted">{sublabel}</p>
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="font-serif text-3xl font-semibold tracking-tight text-deep-navy">
+            {displayValue}
+          </p>
+
+          {hasTrend ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                isPositiveTrend
+                  ? "border-success/35 bg-success/10 text-success"
+                  : "border-error/35 bg-error/10 text-error",
+              )}
+            >
+              {isPositiveTrend ? (
+                <TrendingUp aria-hidden="true" className="h-3 w-3" />
+              ) : (
+                <TrendingDown aria-hidden="true" className="h-3 w-3" />
+              )}
+              <span>
+                {isPositiveTrend ? `+${trendPct}%` : `${trendPct}%`} {trendLabel}
+              </span>
+            </span>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted">{sublabel}</p>
       </div>
     </div>
   );
 
   if (href) {
     return (
-      <Link href={href} className="block rounded-[14px] focus-visible:outline-2 focus-visible:outline-navy">
+      <Link
+        href={href}
+        className="block h-full rounded-[14px] focus-visible:outline-2 focus-visible:outline-navy"
+      >
         {content}
       </Link>
     );

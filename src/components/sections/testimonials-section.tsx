@@ -1,25 +1,14 @@
+import { Quote } from "lucide-react";
 import { SectionHeading } from "@/components/ui";
+import { SectionStatePanel } from "@/components/ui/section-state-panel";
 import { TestimonialsCarousel } from "@/components/sections/testimonials-carousel";
-import { PLACEHOLDER_TESTIMONIALS } from "@/lib/config/testimonials";
-import { getActiveTestimonials } from "@/lib/supabase/queries";
+import { getActiveTestimonialsResult } from "@/lib/supabase/queries";
+
+const TESTIMONIALS_DESCRIPTION =
+  "Behind every instrument is a person with a dream, a challenge and a journey.\n\nWe believe the most meaningful measure of music education is the growth students experience along the way.";
 
 export async function TestimonialsSection() {
-  const isSupabaseConfigured = Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
-  );
-
-  const liveTestimonials = await getActiveTestimonials();
-
-  // When connected to Supabase, only render published database testimonials so
-  // unpublished or deleted testimonials immediately disappear from the website.
-  const items = isSupabaseConfigured
-    ? liveTestimonials
-    : PLACEHOLDER_TESTIMONIALS;
-
-  if (items.length === 0) {
-    return null;
-  }
+  const result = await getActiveTestimonialsResult();
 
   return (
     <section
@@ -31,13 +20,36 @@ export async function TestimonialsSection() {
         <SectionHeading
           as="h2"
           align="center"
-          eyebrow="STUDENT VOICES"
+          eyebrow="STORIES THAT INSPIRE"
           title={
-            <span id="testimonials-heading">Heard From Our Students</span>
+            <span id="testimonials-heading">
+              Every Student Has a Story{" "}
+              <span className="italic font-medium text-brown">
+                Worth Hearing.
+              </span>
+            </span>
           }
+          description={TESTIMONIALS_DESCRIPTION}
         />
 
-        <TestimonialsCarousel items={items} />
+        {result.hasError ? (
+          <SectionStatePanel
+            variant="error"
+            className="mx-auto max-w-xl"
+            title="Unable to load student stories"
+            description="Unable to connect. Please check your internet connection and try again."
+          />
+        ) : result.items.length > 0 ? (
+          <TestimonialsCarousel items={result.items} />
+        ) : (
+          <SectionStatePanel
+            variant="empty"
+            icon={Quote}
+            className="mx-auto max-w-xl"
+            title="Student stories will appear here soon."
+            description="Genuine reflections from our students and parents will be shared here once published."
+          />
+        )}
       </div>
     </section>
   );

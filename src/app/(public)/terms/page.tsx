@@ -2,37 +2,42 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPageShell } from "@/components/layout/legal-page-shell";
 import { siteConfig } from "@/lib/config/site";
+import { getPublicSiteSettings } from "@/lib/supabase/queries";
 
-export const metadata: Metadata = {
-  title: `Terms of Service | ${siteConfig.name}`,
-  description: `Website usage guidelines, music class enquiry terms, and service terms for ${siteConfig.name}.`,
-  alternates: {
-    canonical: "/terms",
-  },
-  openGraph: {
-    type: "website",
-    url: "/terms",
-    siteName: siteConfig.name,
-    title: `Terms of Service | ${siteConfig.name}`,
-    description: `Website usage guidelines, music class enquiry terms, and service terms for ${siteConfig.name}.`,
-    images: ["/images/hero/hero-piano.jpg"],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSiteSettings();
+  const title = `Terms of Service | ${settings.academyName}`;
+  const description = `Website usage guidelines, music class enquiry terms, and service terms for ${settings.academyName}.`;
 
-/**
- * Editable Terms of Service content for `/terms`.
- * Replace bracketed `[...]` placeholders with verified business, address,
- * and governing jurisdiction details before final publication.
- */
-export default function TermsPage() {
-  const phoneDisplay = siteConfig.contact.phone;
-  const emailDisplay = siteConfig.contact.email;
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: "/terms",
+    },
+    openGraph: {
+      type: "website",
+      url: "/terms",
+      siteName: settings.academyName,
+      title,
+      description,
+      images: ["/images/hero/hero-piano.jpg"],
+    },
+  };
+}
+
+export default async function TermsPage() {
+  const settings = await getPublicSiteSettings();
+  const academyName = settings.academyName;
+  const phoneDisplay = settings.phone;
+  const emailDisplay = settings.email;
+  const addressDisplay = settings.address;
 
   return (
     <LegalPageShell
       eyebrow="LEGAL"
       title="Terms of Service"
-      subtitle={`These Terms of Service outline general guidelines for visiting and submitting enquiries on the ${siteConfig.name} website.`}
+      subtitle={`These Terms of Service outline general guidelines for visiting and submitting enquiries on the ${academyName} website.`}
       lastUpdatedLabel="[Insert Effective Date, e.g., Month Day, Year]"
       siblingLink={{
         label: "Privacy Policy",
@@ -49,7 +54,7 @@ export default function TermsPage() {
         <p className="text-base leading-relaxed text-dark-brown/90">
           This website is operated under the name{" "}
           <strong className="font-semibold text-deep-navy">
-            {siteConfig.name}
+            {academyName}
           </strong>{" "}
           (<span className="italic text-brown">[Registered Legal Entity Name, if applicable]</span>).
           By accessing or browsing this website, you agree to use it only for
@@ -139,7 +144,7 @@ export default function TermsPage() {
         <p className="text-base leading-relaxed text-dark-brown/90">
           All text, layout designs, branding, logos, photographs, and course
           descriptions published on this website remain the property of{" "}
-          {siteConfig.name}{" "}
+          {academyName}{" "}
           <span className="italic text-brown">
             / [Insert Licensor or Copyright Holder Name if different]
           </span>{" "}
@@ -159,7 +164,7 @@ export default function TermsPage() {
           This website may include links to external platforms or resources (such
           as studio event links, WhatsApp, Instagram, or Google Maps). These
           third-party websites are operated independently and governed by their
-          own terms and privacy policies. {siteConfig.name} is not responsible
+          own terms and privacy policies. {academyName} is not responsible
           for the content or practices of external sites.
         </p>
       </section>
@@ -174,7 +179,7 @@ export default function TermsPage() {
         <p className="text-base leading-relaxed text-dark-brown/90">
           This website and its informational content are provided on an
           &ldquo;as available&rdquo; basis. While care is taken to keep class
-          and academy information current, {siteConfig.name} makes no warranty
+          and academy information current, {academyName} makes no warranty
           that the site will always remain uninterrupted or free of errors, and
           to the extent permitted by applicable law,{" "}
           <span className="italic text-brown">
@@ -209,12 +214,12 @@ export default function TermsPage() {
         </h2>
         <p className="text-base leading-relaxed text-dark-brown/90">
           For questions regarding these Terms of Service, please contact{" "}
-          {siteConfig.name}:
+          {academyName}:
         </p>
         <ul className="space-y-2 rounded-[12px] border border-sand bg-surface-elevated p-5 text-sm text-dark-brown">
           <li>
             <strong className="font-semibold text-deep-navy">Academy:</strong>{" "}
-            {siteConfig.name}
+            {academyName}
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">
@@ -226,9 +231,11 @@ export default function TermsPage() {
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">Address:</strong>{" "}
-            <span className="italic text-brown">
-              [Insert Studio / Academy Physical Address]
-            </span>
+            {addressDisplay || (
+              <span className="italic text-brown">
+                [Insert Studio / Academy Physical Address]
+              </span>
+            )}
           </li>
           <li>
             <strong className="font-semibold text-deep-navy">Email:</strong>{" "}

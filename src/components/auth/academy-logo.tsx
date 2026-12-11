@@ -11,6 +11,8 @@ export interface AcademyLogoProps {
   variant?: LogoVariant;
   asLink?: boolean;
   priority?: boolean;
+  customLogoSrc?: string | null;
+  customAlt?: string | null;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   className?: string;
   imageClassName?: string;
@@ -27,6 +29,11 @@ const IMAGE_SIZES: Record<LogoVariant, string> = {
   compact: "(max-width: 640px) 140px, 170px",
   icon: "44px",
 };
+
+function isNextImageConfiguredSrc(src: string): boolean {
+  if (src.startsWith("/")) return !src.startsWith("//");
+  return src.includes(".supabase.co/storage/v1/object/public/");
+}
 
 function resolveLogoAsset(variant: LogoVariant, tone: "light" | "dark") {
   if (variant === "icon") {
@@ -45,10 +52,15 @@ export function AcademyLogo({
   variant = "compact",
   asLink = true,
   priority = false,
+  customLogoSrc,
+  customAlt,
   onClick,
   className,
   imageClassName,
 }: AcademyLogoProps) {
+  const customSrc = customLogoSrc?.trim() || null;
+  const resolvedAlt = customAlt?.trim() || siteConfig.name;
+
   const renderSingleImage = (
     resolvedTone: "light" | "dark",
     extraClassName?: string,
@@ -57,10 +69,11 @@ export function AcademyLogo({
     return (
       <Image
         src={asset.src}
-        alt={asset.alt}
+        alt={customAlt?.trim() || asset.alt}
         width={asset.width}
         height={asset.height}
-        priority={priority}
+        loading="eager"
+        fetchPriority={priority ? "high" : undefined}
         sizes={IMAGE_SIZES[variant]}
         className={cn(
           "select-none object-contain",
@@ -72,15 +85,30 @@ export function AcademyLogo({
     );
   };
 
-  const logoContent =
-    tone === "auto" && variant !== "icon" ? (
-      <>
-        {renderSingleImage("dark", "theme-light-only")}
-        {renderSingleImage("light", "theme-dark-only")}
-      </>
-    ) : (
-      renderSingleImage(tone === "light" ? "light" : "dark")
-    );
+  const logoContent = customSrc ? (
+    <Image
+      src={customSrc}
+      alt={resolvedAlt}
+      width={180}
+      height={48}
+      unoptimized={!isNextImageConfiguredSrc(customSrc)}
+      loading="eager"
+      fetchPriority={priority ? "high" : undefined}
+      sizes={IMAGE_SIZES[variant]}
+      className={cn(
+        "select-none object-contain",
+        DEFAULT_SIZE_CLASSES[variant],
+        imageClassName,
+      )}
+    />
+  ) : tone === "auto" && variant !== "icon" ? (
+    <>
+      {renderSingleImage("dark", "theme-light-only")}
+      {renderSingleImage("light", "theme-dark-only")}
+    </>
+  ) : (
+    renderSingleImage(tone === "light" ? "light" : "dark")
+  );
 
   if (!asLink) {
     return (
@@ -94,7 +122,7 @@ export function AcademyLogo({
     <Link
       href={siteConfig.routes.home}
       onClick={onClick}
-      aria-label={`${siteConfig.name} home`}
+      aria-label={`${resolvedAlt} home`}
       className={cn(
         "inline-flex items-center rounded-md transition-opacity duration-200 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy",
         className,

@@ -18,19 +18,17 @@ function WhatsAppIcon({ className }: { className?: string }) {
 }
 
 export interface FloatingWhatsAppProps {
+  academyName?: string;
   whatsappNumber?: string;
-  phone?: string;
-  greeting?: string;
 }
 
 /**
  * Fixed bottom-right WhatsApp click-to-chat button rendered globally across
- * every public page when a real academy WhatsApp/contact phone number is configured.
+ * every public page using the academy's official WhatsApp number.
  */
 export function FloatingWhatsApp({
+  academyName,
   whatsappNumber,
-  phone,
-  greeting,
 }: FloatingWhatsAppProps = {}) {
   const pathname = usePathname();
   if (pathname?.startsWith("/admin")) {
@@ -38,14 +36,9 @@ export function FloatingWhatsApp({
   }
 
   const configuredNumber =
-    whatsappNumber?.trim() ||
-    phone?.trim() ||
-    siteConfig.contact.whatsappNumber ||
-    siteConfig.contact.phone;
-  const whatsappUrl = buildWhatsAppUrl(
-    configuredNumber,
-    greeting?.trim() || siteConfig.contact.whatsappGreeting,
-  );
+    whatsappNumber?.trim() || siteConfig.contact.whatsappNumber;
+  const whatsappUrl = buildWhatsAppUrl(configuredNumber);
+  const brandLabel = academyName?.trim() || siteConfig.name;
 
   if (!whatsappUrl) {
     return null;
@@ -57,7 +50,7 @@ export function FloatingWhatsApp({
         href={whatsappUrl}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Chat with Samson Music Academy on WhatsApp"
+        aria-label={`Chat with ${brandLabel} on WhatsApp`}
         className="group pointer-events-auto relative inline-flex h-[54px] w-[54px] items-center justify-center rounded-full bg-[#25D366] text-white ring-1 ring-white/25 shadow-[0_10px_24px_-6px_rgba(37,211,102,0.52),0_4px_12px_-2px_rgba(12,22,41,0.28)] transition-all duration-200 ease-out motion-reduce:transition-none hover:scale-105 hover:shadow-[0_14px_28px_-4px_rgba(37,211,102,0.62),0_6px_14px_-2px_rgba(12,22,41,0.3)] active:scale-95 motion-reduce:hover:scale-100 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-navy sm:h-[60px] sm:w-[60px]"
       >
         <span

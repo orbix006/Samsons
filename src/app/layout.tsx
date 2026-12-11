@@ -28,7 +28,7 @@ const DEFAULT_SOCIAL_IMAGE = "/images/hero/hero-piano.jpg";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
-  title: `${siteConfig.name} | Classical & Contemporary Music Classes`,
+  title: `${siteConfig.name} | Where Music Becomes Your Language`,
   description: siteConfig.description,
   icons: {
     icon: [
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_IN",
     siteName: siteConfig.name,
-    title: `${siteConfig.name} | Classical & Contemporary Music Classes`,
+    title: `${siteConfig.name} | Where Music Becomes Your Language`,
     description: siteConfig.description,
     url: "/",
     images: [
@@ -58,7 +58,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: `${siteConfig.name} | Classical & Contemporary Music Classes`,
+    title: `${siteConfig.name} | Where Music Becomes Your Language`,
     description: siteConfig.description,
     images: [DEFAULT_SOCIAL_IMAGE],
   },
@@ -68,9 +68,8 @@ async function WhatsAppSlot() {
   const settings = await getPublicSiteSettings();
   return (
     <FloatingWhatsApp
+      academyName={settings.academyName}
       whatsappNumber={settings.whatsappNumber}
-      phone={settings.phone}
-      greeting={settings.whatsappGreeting}
     />
   );
 }

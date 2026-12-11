@@ -2,7 +2,7 @@
  * Shared application TypeScript domain type placeholders.
  */
 
-export type UserRole = "admin" | "student" | "instructor";
+export type UserRole = "admin" | "user" | "student" | "instructor";
 
 export type LeadStatus =
   | "new"

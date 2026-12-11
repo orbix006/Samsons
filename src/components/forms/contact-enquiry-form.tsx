@@ -8,7 +8,7 @@ import {
   useAnimationControls,
   useReducedMotion,
 } from "framer-motion";
-import { Check, ChevronDown, MapPin, Mail, Phone, User } from "lucide-react";
+import { Calendar, Check, ChevronDown, MapPin, Mail, Phone, Sparkles, User } from "lucide-react";
 import Script from "next/script";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { Button, FormError, Input } from "@/components/ui";
 import {
   buildAllowedInstruments,
   createContactFormSchema,
+  DEFAULT_EVENT_TYPES,
   PREFERRED_MODES,
   type ContactFormInput,
   type ContactFormValues,
@@ -44,10 +45,13 @@ declare global {
   }
 }
 
-export type LeadEnquirySource = "contact_section" | "popup";
+export type LeadEnquirySource = "contact_section" | "popup" | "event_inquiry";
 
 export interface ContactEnquiryFormProps {
   instrumentOptions: readonly string[];
+  eventOptions?: readonly string[];
+  initialEventName?: string;
+  initialEventType?: string;
   source?: LeadEnquirySource;
   variant?: "card" | "embedded";
   isLoadingOptions?: boolean;
@@ -58,6 +62,9 @@ const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 export function ContactEnquiryForm({
   instrumentOptions,
+  eventOptions = [],
+  initialEventName = "",
+  initialEventType = "",
   source = "contact_section",
   variant = "card",
   isLoadingOptions = false,
@@ -65,6 +72,9 @@ export function ContactEnquiryForm({
 }: ContactEnquiryFormProps) {
   const prefersReducedMotion = useReducedMotion();
   const honeypotId = useId();
+  const eventTypeSelectId = useId();
+  const eventTypeErrorId = `${eventTypeSelectId}-error`;
+  const eventDatalistId = useId();
   const instrumentSelectId = useId();
   const instrumentErrorId = `${instrumentSelectId}-error`;
   const preferredGroupId = useId();
@@ -186,6 +196,12 @@ export function ContactEnquiryForm({
     });
   };
 
+  const defaultEventTypeValue =
+    initialEventType ||
+    (source === "event_inquiry"
+      ? DEFAULT_EVENT_TYPES[1]
+      : DEFAULT_EVENT_TYPES[0]);
+
   const {
     register,
     handleSubmit,
@@ -198,6 +214,9 @@ export function ContactEnquiryForm({
       name: "",
       phone: "",
       email: "",
+      eventType: defaultEventTypeValue,
+      eventName: initialEventName,
+      eventDate: "",
       instrument: "",
       preferred: "offline",
       location: "",
@@ -210,8 +229,12 @@ export function ContactEnquiryForm({
   const draftStorageKey = `samson_enquiry_draft_${source}`;
   const hasRestoredDraftRef = useRef(false);
 
-  // Restore draft on mount so accidental refreshes/errors never lose typed details
+  // Restore draft on mount (unless explicit event prefill was passed)
   useEffect(() => {
+    if (initialEventName || initialEventType) {
+      hasRestoredDraftRef.current = true;
+      return;
+    }
     try {
       const saved = window.sessionStorage.getItem(draftStorageKey);
       if (saved) {
@@ -221,6 +244,9 @@ export function ContactEnquiryForm({
             name: parsed.name ?? "",
             phone: parsed.phone ?? "",
             email: parsed.email ?? "",
+            eventType: parsed.eventType || defaultEventTypeValue,
+            eventName: parsed.eventName ?? "",
+            eventDate: parsed.eventDate ?? "",
             instrument: parsed.instrument ?? "",
             preferred: parsed.preferred === "online" ? "online" : "offline",
             location: parsed.location ?? "",
@@ -233,7 +259,7 @@ export function ContactEnquiryForm({
     } finally {
       hasRestoredDraftRef.current = true;
     }
-  }, [draftStorageKey, reset]);
+  }, [draftStorageKey, reset, initialEventName, initialEventType, defaultEventTypeValue]);
 
   useEffect(() => {
     if (!hasRestoredDraftRef.current || submitState === "success") {
@@ -247,6 +273,7 @@ export function ContactEnquiryForm({
   }, [watchedValues, draftStorageKey, submitState]);
 
   const onInvalid = () => {
+    setSubmitError("Please review the information entered and try again.");
     if (!prefersReducedMotion) {
       void formShakeControls.start({
         x: [0, -6, 6, -4, 4, 0],
@@ -284,6 +311,7 @@ export function ContactEnquiryForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...values,
+          lead_source: "form",
           source,
           website: honeypotValue,
           formStartedAt: formLoadedAtRef.current,
@@ -316,7 +344,7 @@ export function ContactEnquiryForm({
       onSuccess?.();
     } catch {
       const fallback =
-        "Unable to reach the server. Your details are preserved—please try again.";
+        "Unable to connect. Please check your internet connection and try again.";
       setSubmitError(fallback);
       toast.error(fallback);
     } finally {
@@ -457,7 +485,7 @@ export function ContactEnquiryForm({
                       type="email"
                       required
                       autoComplete="email"
-                      placeholder="you@example.com"
+                      placeholder="Enter your email address"
                       leftIcon={<Mail className="h-3.5 w-3.5" />}
                       labelClassName={popupLabelClasses}
                       iconClassName={popupIconClasses}
@@ -473,7 +501,7 @@ export function ContactEnquiryForm({
                       required
                       autoComplete="tel"
                       inputMode="tel"
-                      placeholder="+91 98765 43210"
+                      placeholder="10-digit mobile number"
                       leftIcon={<Phone className="h-3.5 w-3.5" />}
                       labelClassName={popupLabelClasses}
                       iconClassName={popupIconClasses}
@@ -484,20 +512,61 @@ export function ContactEnquiryForm({
                     />
                   </div>
 
-                  {/* 4. Instrument & 5. Preferred Learning Mode (2 columns on desktop) */}
+                  {/* 4. Event Type & 5. Instrument */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="w-full min-w-0">
+                      <label
+                        htmlFor={`${eventTypeSelectId}-popup`}
+                        className="mb-1 block font-sans text-xs font-medium text-deep-navy"
+                      >
+                        Event / Enquiry Type *
+                      </label>
+                      <div className="relative flex items-center">
+                        <select
+                          id={`${eventTypeSelectId}-popup`}
+                          required
+                          disabled={isSubmitting}
+                          aria-invalid={Boolean(errors.eventType)}
+                          aria-describedby={
+                            errors.eventType ? eventTypeErrorId : undefined
+                          }
+                          className={cn(
+                            "h-10 w-full appearance-none rounded-[10px] border bg-beige px-3 pr-9 font-sans text-[0.8125rem] text-deep-navy transition-[border-color,box-shadow,background-color] duration-200 ease-out motion-reduce:transition-none",
+                            "border-tan/45 focus:border-tan focus:bg-cream focus:outline-none focus:ring-2 focus:ring-tan/25",
+                            errors.eventType
+                              ? "border-error focus:border-error focus:ring-error/15"
+                              : null,
+                          )}
+                          {...register("eventType")}
+                        >
+                          {DEFAULT_EVENT_TYPES.map((typeOption) => (
+                            <option key={typeOption} value={typeOption}>
+                              {typeOption}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-tan"
+                        />
+                      </div>
+                      <FormError
+                        id={eventTypeErrorId}
+                        message={errors.eventType?.message}
+                      />
+                    </div>
+
                     <div className="w-full min-w-0">
                       <label
                         htmlFor={instrumentSelectId}
                         className="mb-1 block font-sans text-xs font-medium text-deep-navy"
                       >
-                        Instrument
+                        Instrument (Optional)
                       </label>
 
                       <div className="relative flex items-center">
                         <select
                           id={instrumentSelectId}
-                          required
                           disabled={isLoadingOptions || isSubmitting}
                           aria-invalid={Boolean(errors.instrument)}
                           aria-describedby={
@@ -531,20 +600,43 @@ export function ContactEnquiryForm({
                         />
                       </div>
 
-                      {!isLoadingOptions && resolvedOptions.length === 1 ? (
-                        <p className="mt-1 font-sans text-[11px] text-muted">
-                          Select &ldquo;Other&rdquo; while classes update.
-                        </p>
-                      ) : null}
-
                       <FormError
                         id={instrumentErrorId}
                         message={errors.instrument?.message}
                       />
                     </div>
+                  </div>
 
+                  {/* Optional Event Name & Event Date */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Event Name (Optional)"
+                      type="text"
+                      placeholder="Specific event, if any"
+                      leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                      labelClassName={popupLabelClasses}
+                      iconClassName={popupIconClasses}
+                      containerClassName="min-w-0"
+                      className={popupInputClasses}
+                      error={errors.eventName?.message}
+                      {...register("eventName")}
+                    />
+                    <Input
+                      label="Event Date (Optional)"
+                      type="date"
+                      leftIcon={<Calendar className="h-3.5 w-3.5" />}
+                      labelClassName={popupLabelClasses}
+                      iconClassName={popupIconClasses}
+                      containerClassName="min-w-0"
+                      className={popupInputClasses}
+                      error={errors.eventDate?.message}
+                      {...register("eventDate")}
+                    />
+                  </div>
+
+                  {/* Preferred Learning Mode & Location */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <fieldset
-                      aria-required="true"
                       aria-invalid={Boolean(errors.preferred)}
                       aria-describedby={
                         errors.preferred ? preferredErrorId : undefined
@@ -552,7 +644,7 @@ export function ContactEnquiryForm({
                       className="w-full min-w-0"
                     >
                       <legend className="mb-1 block font-sans text-xs font-medium text-deep-navy">
-                        Preferred Learning Mode
+                        Preferred Mode
                       </legend>
 
                       <div className="grid grid-cols-2 gap-2">
@@ -589,35 +681,35 @@ export function ContactEnquiryForm({
                         message={errors.preferred?.message}
                       />
                     </fieldset>
+
+                    <Input
+                      label="Location (Optional)"
+                      type="text"
+                      autoComplete="address-level2"
+                      placeholder="City or area"
+                      leftIcon={<MapPin className="h-3.5 w-3.5" />}
+                      labelClassName={popupLabelClasses}
+                      iconClassName={popupIconClasses}
+                      containerClassName="min-w-0"
+                      className={popupInputClasses}
+                      error={errors.location?.message}
+                      {...register("location")}
+                    />
                   </div>
 
-                  {/* 6. Your Location (Full width) */}
-                  <Input
-                    label="Your Location"
-                    type="text"
-                    required
-                    autoComplete="address-level2"
-                    placeholder="City or area"
-                    leftIcon={<MapPin className="h-3.5 w-3.5" />}
-                    labelClassName={popupLabelClasses}
-                    iconClassName={popupIconClasses}
-                    className={popupInputClasses}
-                    error={errors.location?.message}
-                    {...register("location")}
-                  />
-
-                  {/* 7. Additional Message (Optional) */}
+                  {/* Message (Required) */}
                   <div className="w-full">
                     <label
                       htmlFor={`${instrumentSelectId}-popup-msg`}
                       className={popupLabelClasses}
                     >
-                      Additional Message (Optional)
+                      Message / Requirements *
                     </label>
                     <textarea
                       id={`${instrumentSelectId}-popup-msg`}
                       rows={2}
-                      placeholder="Preferred timings, experience level, or questions..."
+                      required
+                      placeholder="Share your event or class enquiry requirements..."
                       className={cn(
                         "w-full rounded-[10px] border bg-beige px-3 py-2 font-sans text-[0.8125rem] border-tan/45 text-deep-navy placeholder:text-muted/85 focus:bg-surface-elevated focus:border-tan focus:outline-none focus:ring-2 focus:ring-tan/25",
                         errors.message ? "border-error focus:border-error" : null,
@@ -649,7 +741,7 @@ export function ContactEnquiryForm({
                       required
                       autoComplete="tel"
                       inputMode="tel"
-                      placeholder="+91 98765 43210"
+                      placeholder="10-digit mobile number"
                       leftIcon={<Phone className="h-4 w-4" />}
                       error={errors.phone?.message}
                       {...register("phone")}
@@ -660,145 +752,212 @@ export function ContactEnquiryForm({
                       type="email"
                       required
                       autoComplete="email"
-                      placeholder="you@example.com"
+                      placeholder="Enter your email address"
                       leftIcon={<Mail className="h-4 w-4" />}
                       error={errors.email?.message}
                       {...register("email")}
                     />
                   </div>
 
-                  {/* 4. Instrument you want to learn */}
-                  <div className="w-full">
-                    <label
-                      htmlFor={instrumentSelectId}
-                      className="mb-1.5 block text-sm font-medium text-deep-navy"
-                    >
-                      Instrument you want to learn
-                    </label>
-
-                    <div className="relative flex items-center">
-                      <select
-                        id={instrumentSelectId}
-                        required
-                        disabled={isLoadingOptions || isSubmitting}
-                        aria-invalid={Boolean(errors.instrument)}
-                        aria-describedby={
-                          errors.instrument ? instrumentErrorId : undefined
-                        }
-                        className={cn(
-                          "w-full appearance-none rounded-[10px] border bg-surface-elevated px-3.5 py-2.5 pr-10 text-sm text-deep-navy transition-colors duration-200",
-                          "border-sand focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15",
-                          "disabled:cursor-not-allowed disabled:bg-beige/60 disabled:opacity-65",
-                          errors.instrument
-                            ? "border-error focus:border-error focus:ring-error/15"
-                            : null,
-                        )}
-                        {...register("instrument")}
+                  {/* 4. Event Type & 5. Optional Instrument */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <div className="w-full">
+                      <label
+                        htmlFor={eventTypeSelectId}
+                        className="mb-1.5 block text-sm font-medium text-deep-navy"
                       >
-                        <option value="">
-                          {isLoadingOptions
-                            ? "Loading instruments..."
-                            : "Select an instrument"}
-                        </option>
-                        {resolvedOptions.map((option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-
-                      <ChevronDown
-                        aria-hidden="true"
-                        className="pointer-events-none absolute right-3.5 h-4 w-4 text-brown"
+                        Event / Enquiry Type *
+                      </label>
+                      <div className="relative flex items-center">
+                        <select
+                          id={eventTypeSelectId}
+                          required
+                          disabled={isSubmitting}
+                          aria-invalid={Boolean(errors.eventType)}
+                          aria-describedby={
+                            errors.eventType ? eventTypeErrorId : undefined
+                          }
+                          className={cn(
+                            "w-full appearance-none rounded-[10px] border bg-surface-elevated px-3.5 py-2.5 pr-10 text-sm text-deep-navy transition-colors duration-200",
+                            "border-sand focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15",
+                            errors.eventType
+                              ? "border-error focus:border-error focus:ring-error/15"
+                              : null,
+                          )}
+                          {...register("eventType")}
+                        >
+                          {DEFAULT_EVENT_TYPES.map((typeOption) => (
+                            <option key={typeOption} value={typeOption}>
+                              {typeOption}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3.5 h-4 w-4 text-brown"
+                        />
+                      </div>
+                      <FormError
+                        id={eventTypeErrorId}
+                        message={errors.eventType?.message}
                       />
                     </div>
 
-                    {!isLoadingOptions && resolvedOptions.length === 1 ? (
-                      <p className="mt-1.5 text-xs text-muted">
-                        Select &ldquo;Other&rdquo; while class listings are
-                        being updated.
-                      </p>
-                    ) : null}
+                    <div className="w-full">
+                      <label
+                        htmlFor={instrumentSelectId}
+                        className="mb-1.5 block text-sm font-medium text-deep-navy"
+                      >
+                        Instrument{" "}
+                        <span className="font-normal text-muted">(Optional)</span>
+                      </label>
 
-                    <FormError
-                      id={instrumentErrorId}
-                      message={errors.instrument?.message}
+                      <div className="relative flex items-center">
+                        <select
+                          id={instrumentSelectId}
+                          disabled={isLoadingOptions || isSubmitting}
+                          aria-invalid={Boolean(errors.instrument)}
+                          aria-describedby={
+                            errors.instrument ? instrumentErrorId : undefined
+                          }
+                          className={cn(
+                            "w-full appearance-none rounded-[10px] border bg-surface-elevated px-3.5 py-2.5 pr-10 text-sm text-deep-navy transition-colors duration-200",
+                            "border-sand focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15",
+                            "disabled:cursor-not-allowed disabled:bg-beige/60 disabled:opacity-65",
+                            errors.instrument
+                              ? "border-error focus:border-error focus:ring-error/15"
+                              : null,
+                          )}
+                          {...register("instrument")}
+                        >
+                          <option value="">
+                            {isLoadingOptions
+                              ? "Loading instruments..."
+                              : "Select an instrument (if applicable)"}
+                          </option>
+                          {resolvedOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3.5 h-4 w-4 text-brown"
+                        />
+                      </div>
+
+                      <FormError
+                        id={instrumentErrorId}
+                        message={errors.instrument?.message}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 6. Optional Event Name & Event Date */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <div className="w-full">
+                      <Input
+                        label="Event Name (Optional)"
+                        type="text"
+                        list={eventOptions.length > 0 ? eventDatalistId : undefined}
+                        placeholder="Related event or showcase"
+                        leftIcon={<Sparkles className="h-4 w-4" />}
+                        error={errors.eventName?.message}
+                        {...register("eventName")}
+                      />
+                      {eventOptions.length > 0 ? (
+                        <datalist id={eventDatalistId}>
+                          {eventOptions.map((evName) => (
+                            <option key={evName} value={evName} />
+                          ))}
+                        </datalist>
+                      ) : null}
+                    </div>
+
+                    <Input
+                      label="Preferred Event Date (Optional)"
+                      type="date"
+                      leftIcon={<Calendar className="h-4 w-4" />}
+                      error={errors.eventDate?.message}
+                      {...register("eventDate")}
                     />
                   </div>
 
-                  {/* 5. Preferred (Offline / Online) */}
-                  <fieldset
-                    aria-required="true"
-                    aria-invalid={Boolean(errors.preferred)}
-                    aria-describedby={
-                      errors.preferred ? preferredErrorId : undefined
-                    }
-                    className="w-full"
-                  >
-                    <legend className="mb-1.5 block text-sm font-medium text-deep-navy">
-                      Preferred
-                    </legend>
+                  {/* 7. Preferred Mode & Location */}
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <fieldset
+                      aria-invalid={Boolean(errors.preferred)}
+                      aria-describedby={
+                        errors.preferred ? preferredErrorId : undefined
+                      }
+                      className="w-full"
+                    >
+                      <legend className="mb-1.5 block text-sm font-medium text-deep-navy">
+                        Preferred{" "}
+                        <span className="font-normal text-muted">(Optional)</span>
+                      </legend>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      {PREFERRED_MODES.map((mode) => {
-                        const isChecked = selectedPreferred === mode;
-                        const labelText =
-                          mode === "offline" ? "Offline" : "Online";
+                      <div className="grid grid-cols-2 gap-3">
+                        {PREFERRED_MODES.map((mode) => {
+                          const isChecked = selectedPreferred === mode;
+                          const labelText =
+                            mode === "offline" ? "Offline" : "Online";
 
-                        return (
-                          <label
-                            key={mode}
-                            className={cn(
-                              "relative flex cursor-pointer items-center justify-center rounded-[10px] border px-4 py-2.5 text-sm font-medium transition-all duration-200 select-none",
-                              "focus-within:ring-2 focus-within:ring-navy/20",
-                              isChecked
-                                ? "border-navy bg-navy text-cream shadow-soft"
-                                : "border-sand bg-surface-elevated text-deep-navy hover:border-brown/50 hover:bg-beige/50",
-                            )}
-                          >
-                            <input
-                              type="radio"
-                              value={mode}
-                              className="sr-only"
-                              {...register("preferred")}
-                            />
-                            <span>{labelText}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
+                          return (
+                            <label
+                              key={mode}
+                              className={cn(
+                                "relative flex cursor-pointer items-center justify-center rounded-[10px] border px-4 py-2.5 text-sm font-medium transition-all duration-200 select-none",
+                                "focus-within:ring-2 focus-within:ring-navy/20",
+                                isChecked
+                                  ? "border-navy bg-navy text-cream shadow-soft"
+                                  : "border-sand bg-surface-elevated text-deep-navy hover:border-brown/50 hover:bg-beige/50",
+                              )}
+                            >
+                              <input
+                                type="radio"
+                                value={mode}
+                                className="sr-only"
+                                {...register("preferred")}
+                              />
+                              <span>{labelText}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
 
-                    <FormError
-                      id={preferredErrorId}
-                      message={errors.preferred?.message}
+                      <FormError
+                        id={preferredErrorId}
+                        message={errors.preferred?.message}
+                      />
+                    </fieldset>
+
+                    <Input
+                      label="City / Location (Optional)"
+                      type="text"
+                      autoComplete="address-level2"
+                      placeholder="City or venue area"
+                      leftIcon={<MapPin className="h-4 w-4" />}
+                      error={errors.location?.message}
+                      {...register("location")}
                     />
-                  </fieldset>
+                  </div>
 
-                  {/* 6. Location */}
-                  <Input
-                    label="Location"
-                    type="text"
-                    required
-                    autoComplete="address-level2"
-                    placeholder="City or area"
-                    leftIcon={<MapPin className="h-4 w-4" />}
-                    error={errors.location?.message}
-                    {...register("location")}
-                  />
-
-                  {/* 7. Additional Message (Optional) */}
+                  {/* 8. Inquiry Message (Required) */}
                   <div className="w-full">
                     <label
                       htmlFor={`${instrumentSelectId}-section-msg`}
                       className="mb-1.5 block text-sm font-medium text-deep-navy"
                     >
-                      Additional Message{" "}
-                      <span className="font-normal text-muted">(Optional)</span>
+                      Message / Requirements *
                     </label>
                     <textarea
                       id={`${instrumentSelectId}-section-msg`}
                       rows={3}
-                      placeholder="Share your skill level, preferred timings, or any questions for our instructors..."
+                      required
+                      placeholder="Share details about the event, venue, preferred timings, skill level, or questions..."
                       className={cn(
                         "w-full rounded-[10px] border bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 transition-colors duration-200",
                         "border-sand focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15",

@@ -7,21 +7,24 @@ import {
 const PURPOSE_PANELS: readonly PurposePanelItem[] = [
   {
     number: "01",
-    label: "01 / MISSION",
-    title: "Our Mission",
+    label: "01 / VISION",
+    title: "Our Vision",
     description:
-      "To make quality music education accessible, inspiring and enjoyable for every learner, by combining expert teaching, modern facilities and a warm community.",
-    theme: "cream",
+      "To inspire a generation of individuals who embrace music as a lifelong journey of learning, creativity and expression.",
+    theme: "navy",
   },
   {
     number: "02",
-    label: "02 / VISION",
-    title: "Our Vision",
+    label: "02 / MISSION",
+    title: "Our Mission",
     description:
-      "To become a trusted name in music education, nurturing confident musicians and lifelong lovers of music across every generation.",
-    theme: "navy",
+      "To make quality music education accessible, engaging and meaningful through structured learning, personal guidance and opportunities for creative growth.",
+    theme: "cream",
   },
 ] as const;
+
+const PURPOSE_DESCRIPTION =
+  "We believe music is more than a skill. It is a language of emotions, creativity and connection.\n\nOur purpose is to create an environment where anyone with an interest in music feels encouraged to begin, explore and grow.\n\nWe want every student to experience the confidence of learning something new, the satisfaction of overcoming challenges and the joy of creating something of their own.";
 
 export function MissionVisionSection() {
   return (
@@ -33,8 +36,16 @@ export function MissionVisionSection() {
       <div className="container-academy space-y-12 sm:space-y-14">
         <SectionHeading
           as="h2"
-          eyebrow="OUR PURPOSE"
-          title={<span id="mission-vision-heading">Our Mission and Vision</span>}
+          eyebrow="WHY WE EXIST"
+          title={
+            <span id="mission-vision-heading">
+              We Don&apos;t Just Teach Music.{" "}
+              <span className="italic font-medium text-brown">
+                We Inspire Expression.
+              </span>
+            </span>
+          }
+          description={PURPOSE_DESCRIPTION}
         />
 
         <MissionVisionPanels panels={PURPOSE_PANELS} />

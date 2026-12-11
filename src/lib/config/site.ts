@@ -12,7 +12,7 @@ export interface NavItem {
 
 export interface StoryMilestone {
   id: string;
-  /** Editable date or year label (replace placeholder before publishing). */
+  /** Editable chapter or year label. */
   year: string;
   phase: string;
   title: string;
@@ -20,7 +20,17 @@ export interface StoryMilestone {
   image?: {
     src: string;
     alt: string;
+    objectPosition?: string;
   };
+}
+
+export interface AcademyBranchLocation {
+  id: string;
+  name: string;
+  location: string;
+  mapsUrl: string;
+  /** True when the URL is a branch search query awaiting manual share-link verification. */
+  isSearchFallback?: boolean;
 }
 
 function resolveSiteUrl(rawUrl: string | undefined): string {
@@ -38,10 +48,10 @@ function resolveSiteUrl(rawUrl: string | undefined): string {
 }
 
 export const siteConfig = {
-  name: "Samson Music Academy",
-  shortName: "Samson",
+  name: "Samson's Music Academy",
+  shortName: "Samson's",
   description:
-    "Personalized classical and contemporary music education in studio and online.",
+    "Samson's Music Academy is a space built around the belief that music is for everyone — nurturing creativity, personal guidance, and expression in studio and online.",
   url: resolveSiteUrl(process.env.NEXT_PUBLIC_SITE_URL),
   copyrightYear: 2026,
   logo: {
@@ -71,14 +81,14 @@ export const siteConfig = {
       svgSrc: "/images/logo/samsons-logo-compact.svg",
       width: 2129,
       height: 405,
-      alt: "Samsons Music Academy",
+      alt: "Samson's Music Academy",
     },
     compactLight: {
       src: "/images/logo/samsons-logo-compact-light.png",
       svgSrc: "/images/logo/samsons-logo-compact-light.svg",
       width: 2129,
       height: 405,
-      alt: "Samsons Music Academy",
+      alt: "Samson's Music Academy",
     },
     icon: {
       src: "/images/logo/samsons-logo-icon.png",
@@ -91,12 +101,17 @@ export const siteConfig = {
   routes: {
     home: "/",
     auth: "/auth",
+    forbidden: "/403",
+    classesShowcase: "/classes",
+    events: "/events",
     admin: "/admin",
     adminClasses: "/admin/classes",
     adminTestimonials: "/admin/testimonials",
     adminLeads: "/admin/leads",
+    adminClassManagement: "/admin/class-management",
     adminContent: "/admin/content",
     adminContact: "/admin/contact",
+    adminSocial: "/admin/social",
     adminSettings: "/admin/settings",
     adminStudio: "/admin/studio",
     terms: "/terms",
@@ -105,69 +120,150 @@ export const siteConfig = {
   navItems: [
     { label: "Home", href: "/#home", sectionId: "home" },
     { label: "About Us", href: "/#about", sectionId: "about" },
-    { label: "Music Classes", href: "/#classes", sectionId: "classes" },
+    { label: "Our Story", href: "/#our-story", sectionId: "our-story" },
+    { label: "Classes", href: "/#classes", sectionId: "classes" },
     { label: "Events", href: "/#studio", sectionId: "studio" },
+    {
+      label: "Our Purpose",
+      href: "/#mission-vision",
+      sectionId: "mission-vision",
+    },
+    {
+      label: "Testimonials",
+      href: "/#testimonials",
+      sectionId: "testimonials",
+    },
     { label: "Contact Us", href: "/#contact", sectionId: "contact" },
   ] satisfies readonly NavItem[],
   footerExploreLinks: [
+    { label: "Home", href: "/#home", sectionId: "home" },
     { label: "About Us", href: "/#about", sectionId: "about" },
     { label: "Our Story", href: "/#our-story", sectionId: "our-story" },
-    { label: "Music Classes", href: "/#classes", sectionId: "classes" },
-    { label: "Studio", href: "/#studio", sectionId: "studio" },
+    { label: "Classes", href: "/#classes", sectionId: "classes" },
+    { label: "Events", href: "/#studio", sectionId: "studio" },
+    {
+      label: "Our Purpose",
+      href: "/#mission-vision",
+      sectionId: "mission-vision",
+    },
+    {
+      label: "Testimonials",
+      href: "/#testimonials",
+      sectionId: "testimonials",
+    },
+    { label: "Contact Us", href: "/#contact", sectionId: "contact" },
   ] satisfies readonly NavItem[],
   /**
-   * TODO (Configuration): Provide the academy's real public contact details,
-   * physical address (used in LegalBusiness/MusicSchool JSON-LD), WhatsApp number
-   * (with country code, e.g. 919876543210), Instagram URL, and Google Maps URL
-   * via `.env.local` (`NEXT_PUBLIC_*`) or directly below.
-   * Empty strings prevent placeholder `#` links or fabricated JSON-LD values.
+   * Authoritative public contact details for Samson's Music Academy.
+   * Empty strings for unverified optional fields prevent invented values.
    */
   contact: {
-    phone: process.env.NEXT_PUBLIC_CONTACT_PHONE?.trim() ?? "",
+    phone: process.env.NEXT_PUBLIC_CONTACT_PHONE?.trim() || "+91 97661 69639",
+    altPhone:
+      process.env.NEXT_PUBLIC_CONTACT_ALT_PHONE?.trim() || "+91 93566 30452",
     email: process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() ?? "",
-    address: process.env.NEXT_PUBLIC_CONTACT_ADDRESS?.trim() ?? "",
-    whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim() ?? "",
-    whatsappGreeting:
-      "Hi! I came across your website and would like to know more about your services.",
-    instagramUrl: process.env.NEXT_PUBLIC_INSTAGRAM_URL?.trim() ?? "",
-    mapsUrl: process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL?.trim() ?? "",
+    address:
+      process.env.NEXT_PUBLIC_CONTACT_ADDRESS?.trim() ||
+      "Viman Nagar & Dhanori, Pune, Maharashtra",
+    whatsappNumber:
+      process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim() || "+91 98228 26548",
+    whatsappGreeting: "",
+    instagramUrl:
+      process.env.NEXT_PUBLIC_INSTAGRAM_URL?.trim() ||
+      "https://www.instagram.com/samsonsmusicacademy/",
+    instagramHandle: "@samsonsmusicacademy",
+    mapsUrl:
+      process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL?.trim() ||
+      "https://www.google.com/maps/search/?api=1&query=Samson%27s+Music+Academy%2C+Viman+Nagar%2C+Pune%2C+Maharashtra",
+    branches: [
+      {
+        id: "viman-nagar",
+        name: "Viman Nagar Branch",
+        location: "Viman Nagar, Pune, Maharashtra",
+        mapsUrl:
+          process.env.NEXT_PUBLIC_VIMAN_NAGAR_MAPS_URL?.trim() ||
+          "https://www.google.com/maps/search/?api=1&query=Samson%27s+Music+Academy%2C+Viman+Nagar%2C+Pune%2C+Maharashtra",
+        isSearchFallback: !process.env.NEXT_PUBLIC_VIMAN_NAGAR_MAPS_URL?.trim(),
+      },
+      {
+        id: "dhanori",
+        name: "Dhanori Branch",
+        location: "Dhanori, Pune, Maharashtra",
+        mapsUrl:
+          process.env.NEXT_PUBLIC_DHANORI_MAPS_URL?.trim() ||
+          "https://www.google.com/maps/search/?api=1&query=Samson%27s+Music+Academy%2C+Dhanori%2C+Pune%2C+Maharashtra",
+        isSearchFallback: !process.env.NEXT_PUBLIC_DHANORI_MAPS_URL?.trim(),
+      },
+    ] satisfies readonly AcademyBranchLocation[],
   },
   /**
-   * TODO (Configuration): Replace these editable placeholder milestones with
-   * verified founding dates, real academy history, and optional photography.
+   * Thematic storytelling chapters introducing how learners grow at Samson's Music Academy.
    */
   storyTimeline: [
     {
-      id: "milestone-01",
-      year: "[Add Year]",
-      phase: "Chapter 01 · Beginnings",
-      title: "The First Teaching Room",
+      id: "chapter-01",
+      year: "Chapter 01",
+      phase: "Theme 01 · Beginnings",
+      title: "The Beginning",
       description:
-        "Placeholder milestone — describe how Samson Music Academy first opened its doors, the founding motivation, and the early studio sessions.",
+        "Every musical path starts with curiosity — taking that welcoming first step toward an instrument in an environment free from pressure.",
+      image: {
+        src: "/images/academy/story-studio.webp",
+        alt: "Samson's Music Academy studio lined with guitars, keyboard, and drums",
+        objectPosition: "50% 50%",
+      },
     },
     {
-      id: "milestone-02",
-      year: "[Add Year]",
-      phase: "Chapter 02 · Craft & Curriculum",
-      title: "Shaping a Guided Approach",
+      id: "chapter-02",
+      year: "Chapter 02",
+      phase: "Theme 02 · Craft & Understanding",
+      title: "Building the Foundation",
       description:
-        "Placeholder milestone — share how your teaching philosophy evolved to blend foundational technique, listening skills, and personal expression.",
+        "Through patient guidance, listening, and essential technique, students turn unfamiliar notes into steady, confident musical fluency.",
+      image: {
+        src: "/images/academy/story-mentorship-review.webp",
+        alt: "Academy mentors carefully reviewing student assessments at the showcase table",
+        objectPosition: "50% 50%",
+      },
     },
     {
-      id: "milestone-03",
-      year: "[Add Year]",
-      phase: "Chapter 03 · Expanding Access",
-      title: "Connecting Studio & Online Learners",
+      id: "chapter-03",
+      year: "Chapter 03",
+      phase: "Theme 03 · Shared Growth",
+      title: "Growing Together",
       description:
-        "Placeholder milestone — note when new instruments, ensemble practice, or live remote mentorship joined the academy programme.",
+        "Guided mentorship and mutual encouragement help learners stay inspired, overcome challenges, and appreciate the rhythm of consistent progress.",
+      image: {
+        src: "/images/academy/story-growing-together.webp",
+        alt: "Samson's Music Academy instructors and students gathered together in the studio",
+        objectPosition: "50% 50%",
+      },
     },
     {
-      id: "milestone-04",
-      year: "[Present]",
-      phase: "Chapter 04 · Today",
-      title: "A Living Musical Community",
+      id: "chapter-04",
+      year: "Chapter 04",
+      phase: "Theme 04 · Expression",
+      title: "Beyond the Classroom",
       description:
-        "Placeholder milestone — highlight what defines the academy today and the environment students experience in every session.",
+        "Music deepens when it is shared — giving students spaces to express creativity, collaborate, and gain poise through performance.",
+      image: {
+        src: "/images/academy/story-performance.webp",
+        alt: "Students collaborating on acoustic guitars and vocals inside the academy room",
+        objectPosition: "50% 50%",
+      },
+    },
+    {
+      id: "chapter-05",
+      year: "Chapter 05",
+      phase: "Theme 05 · Lifelong Music",
+      title: "The Journey Continues",
+      description:
+        "Music grows alongside every stage of life, becoming a lasting language for creativity, confidence, and personal expression.",
+      image: {
+        src: "/images/academy/story-community.webp",
+        alt: "Students, mentors, and young musicians smiling together at Samson's Music Academy",
+        objectPosition: "50% 50%",
+      },
     },
   ] satisfies readonly StoryMilestone[],
 } as const;

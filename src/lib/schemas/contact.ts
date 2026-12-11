@@ -1,9 +1,21 @@
 import { z } from "zod";
+import { sanitizeHttpUrl } from "@/lib/utils/format";
 
 export const OTHER_INSTRUMENT_OPTION = "Other" as const;
 
 export const PREFERRED_MODES = ["offline", "online"] as const;
 export type PreferredMode = (typeof PREFERRED_MODES)[number];
+
+export const DEFAULT_EVENT_TYPES = [
+  "Music Classes / Trial Demo",
+  "Live Acoustic Performance",
+  "Private Recital & Concert",
+  "Corporate & Gala Event",
+  "Wedding & Reception Music",
+  "Workshop / Masterclass",
+  "Studio Recording / Ensemble",
+  "Other",
+] as const;
 
 /**
  * Normalizes an Indian mobile number by stripping spaces, hyphens, and an
@@ -38,7 +50,10 @@ export function buildAllowedInstruments(
 
   for (const rawName of activeClassNames) {
     const trimmed = rawName.trim();
-    if (!trimmed || trimmed.toLowerCase() === OTHER_INSTRUMENT_OPTION.toLowerCase()) {
+    if (
+      !trimmed ||
+      trimmed.toLowerCase() === OTHER_INSTRUMENT_OPTION.toLowerCase()
+    ) {
       continue;
     }
     const key = trimmed.toLowerCase();
@@ -68,13 +83,18 @@ const indianPhoneSchema = z
     message: "Indian mobile numbers must start with a digit between 6 and 9.",
   });
 
+const optionalDateSchema = z
+  .string()
+  .trim()
+  .optional()
+  .refine(
+    (val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val),
+    "Please choose a valid event date.",
+  );
+
 /**
- * Creates the shared contact form Zod schema.
- *
- * - On the client, pass the active class names fetched on the server (or omit
- *   when checking structural validity alongside controlled select options).
- * - On the server (`POST /api/leads`), always pass the live active
- *   `music_classes` names from Supabase so arbitrary values are rejected.
+ * Shared Form Lead validation schema used by Contact Us, Website Popup, and
+ * Event Inquiry forms (`lead_source = "form"`).
  */
 export function createContactFormSchema(allowedInstruments?: readonly string[]) {
   const allowedSet = allowedInstruments
@@ -95,34 +115,90 @@ export function createContactFormSchema(allowedInstruments?: readonly string[]) 
       .toLowerCase()
       .min(1, "Email is required.")
       .email("Please enter a valid email address."),
+    eventType: z
+      .string()
+      .trim()
+      .min(2, "Please select an event or enquiry type.")
+      .max(80, "Event type must be at most 80 characters."),
+    eventName: z
+      .string()
+      .trim()
+      .max(120, "Event name must be at most 120 characters.")
+      .optional(),
+    eventDate: optionalDateSchema,
     instrument: z
       .string()
       .trim()
-      .min(1, "Please select an instrument you want to learn.")
-      .refine((val) => (allowedSet ? allowedSet.has(val) : true), {
+      .optional()
+      .refine((val) => !val || !allowedSet || allowedSet.has(val), {
         message: "Please select a valid instrument option.",
       }),
-    preferred: z.enum(PREFERRED_MODES, {
-      error: "Please choose either offline or online.",
-    }),
+    preferred: z
+      .enum(PREFERRED_MODES, {
+        error: "Please choose either offline or online.",
+      })
+      .optional(),
     location: z
       .string()
       .trim()
-      .min(1, "Location is required.")
-      .min(2, "Location must be at least 2 characters.")
-      .max(100, "Location must be at most 100 characters."),
+      .max(100, "Location must be at most 100 characters.")
+      .optional(),
     message: z
       .string()
       .trim()
-      .max(1000, "Additional message must be at most 1000 characters.")
-      .optional(),
+      .min(5, "Please share your inquiry or requirements (at least 5 characters).")
+      .max(1000, "Message must be at most 1000 characters."),
   });
 }
 
-/**
- * Base shared contact schema (6 required visible fields).
- */
 export const contactFormSchema = createContactFormSchema();
 
 export type ContactFormValues = z.infer<typeof contactFormSchema>;
 export type ContactFormInput = z.input<typeof contactFormSchema>;
+
+/**
+ * Lightweight Link Lead capture schema (`lead_source = "link"`):
+ * Requires visitor email + explicit consent + safe external destination URL;
+ * name, phone number, and event name are optional/pre-populated.
+ */
+export const linkLeadSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Email address is required.")
+    .email("Please enter a valid email address."),
+  name: z
+    .string()
+    .trim()
+    .max(80, "Name must be at most 80 characters.")
+    .optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(25, "Phone number must be at most 25 characters.")
+    .refine(
+      (val) => !val || /^[\d+\s()-]{7,25}$/.test(val),
+      "Enter a valid phone number using digits, spaces, +, -, or parentheses.",
+    )
+    .optional(),
+  eventName: z
+    .string()
+    .trim()
+    .max(120, "Event name must be at most 120 characters.")
+    .optional(),
+  destinationUrl: z
+    .string()
+    .trim()
+    .min(1, "Destination URL is required.")
+    .refine(
+      (val) => sanitizeHttpUrl(val) !== null,
+      "Invalid external destination URL.",
+    ),
+  consent: z.literal(true, {
+    error: "Please confirm consent before continuing to the booking link.",
+  }),
+});
+
+export type LinkLeadValues = z.infer<typeof linkLeadSchema>;
+export type LinkLeadInput = z.input<typeof linkLeadSchema>;

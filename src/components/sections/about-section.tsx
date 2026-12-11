@@ -1,14 +1,31 @@
 import { AboutAnimatedContent } from "@/components/sections/about-animated-content";
 import { StoryTimeline } from "@/components/sections/story-timeline";
+import { Eyebrow } from "@/components/ui";
+import {
+  toPublicStoryMilestones,
+  type CmsAboutContent,
+  type CmsStoryContent,
+} from "@/lib/cms/defaults";
 import { siteConfig } from "@/lib/config/site";
-import { getPublicStoryContent } from "@/lib/supabase/queries";
+import { getPublicCmsBundle } from "@/lib/supabase/queries";
 
-export async function AboutSection() {
-  const dbStory = await getPublicStoryContent();
-  const milestones = dbStory.milestones ?? siteConfig.storyTimeline;
-  const storyIntro =
-    dbStory.storyIntro ??
-    `${siteConfig.name} began with a simple idea: quality music education should feel welcoming, not intimidating. Explore the chapters shaping how our students learn, listen, and grow together.`;
+export interface AboutSectionProps {
+  aboutContent?: CmsAboutContent;
+  storyContent?: CmsStoryContent;
+  academyName?: string;
+}
+
+export async function AboutSection({
+  aboutContent,
+  storyContent,
+  academyName,
+}: AboutSectionProps = {}) {
+  const cms =
+    aboutContent && storyContent ? null : await getPublicCmsBundle();
+  const resolvedAbout = aboutContent ?? cms!.about;
+  const resolvedStory = storyContent ?? cms!.story;
+  const milestones = toPublicStoryMilestones(resolvedStory.milestones);
+  const resolvedAcademyName = academyName?.trim() || siteConfig.name;
 
   return (
     <section
@@ -18,7 +35,10 @@ export async function AboutSection() {
     >
       <div className="container-academy space-y-20 sm:space-y-24">
         {/* Main About Us Content & Collage */}
-        <AboutAnimatedContent academyName={siteConfig.name} />
+        <AboutAnimatedContent
+          academyName={resolvedAcademyName}
+          content={resolvedAbout}
+        />
 
         {/* Our Story Subsection */}
         <div
@@ -36,16 +56,26 @@ export async function AboutSection() {
               <span className="h-px w-10 bg-tan/70" />
             </div>
 
+            <Eyebrow className="justify-center">
+              {resolvedStory.eyebrow || "THE JOURNEY BEHIND THE MUSIC"}
+            </Eyebrow>
+
             <h3
               id="our-story-heading"
-              className="font-serif text-3xl font-semibold tracking-tight text-deep-navy sm:text-4xl"
+              className="mt-3 font-serif text-3xl font-semibold tracking-tight text-deep-navy sm:text-4xl"
             >
-              Our Story
+              {resolvedStory.heading}
             </h3>
 
-            <p className="mt-5 text-base leading-relaxed text-muted sm:text-lg">
-              {storyIntro}
-            </p>
+            <div className="mt-5 space-y-3 text-base leading-relaxed text-muted sm:text-lg">
+              {resolvedStory.intro
+                .split(/\n\n+/)
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+            </div>
           </div>
 
           <div className="mt-12 sm:mt-16">

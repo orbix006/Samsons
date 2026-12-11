@@ -1,8 +1,18 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { isSupabaseConfigured, requireAdmin } from "@/lib/auth/helpers";
+import {
+  getDefaultCmsBundle,
+  type CmsAboutContent,
+  type CmsClassesStudioContent,
+  type CmsFooterContent,
+  type CmsHomepageContent,
+  type CmsSectionKey,
+  type CmsStoryContent,
+} from "@/lib/cms/defaults";
 import { siteConfig } from "@/lib/config/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { logServerError } from "@/lib/utils/logger";
 import type { Database, Json } from "../../../supabase/types/database.types";
 
 if (typeof window !== "undefined") {
@@ -17,6 +27,9 @@ export type TestimonialRow = Database["public"]["Tables"]["testimonials"]["Row"]
 export type LeadRow = Database["public"]["Tables"]["leads"]["Row"];
 export type SiteContentRow = Database["public"]["Tables"]["site_content"]["Row"];
 export type SiteSettingsRow = Database["public"]["Tables"]["site_settings"]["Row"];
+export type SocialLinkRow = Database["public"]["Tables"]["social_links"]["Row"];
+export type MediaLibraryRow = Database["public"]["Tables"]["media_library"]["Row"];
+export type GalleryItemRow = Database["public"]["Tables"]["gallery_items"]["Row"];
 
 export interface AdminQueryResult<T> {
   data: T;
@@ -45,36 +58,19 @@ export interface EditorialContentPayload {
   }>;
 }
 
-export type DashboardTimeRange = "today" | "7d" | "30d" | "all";
-
-export interface AnalyticsBucketPoint {
-  key: string;
-  label: string;
-  value: number;
-}
-
-export interface DashboardMetrics {
-  range: DashboardTimeRange;
-  classesTotal: number | null;
-  classesActive: number | null;
-  testimonialsTotal: number | null;
-  testimonialsActive: number | null;
-  leadsTotal: number | null;
-  leadsInPeriod: number | null;
-  leadsNew: number | null;
-  studioTotal: number | null;
-  studioActive: number | null;
-  uniqueUsersInPeriod: number | null;
-  visitorSeries: AnalyticsBucketPoint[];
-  leadSeries: AnalyticsBucketPoint[];
-  visitorError: string | null;
-  visitorSchemaMissing: boolean;
-  leadsError: string | null;
-  leadsSchemaMissing: boolean;
-  recentLeads: LeadRow[];
-  errors: string[];
-  missingTables: string[];
-}
+export {
+  getAdminDashboardData,
+  normalizeMonthChartRange,
+  normalizeTrafficRange,
+  type AdminDashboardQueryInput,
+  type AnalyticsBucketPoint,
+  type AnalyticsFilterSelection,
+  type DashboardMetrics,
+  type DashboardTimeRange,
+  type InstrumentDistributionPoint,
+  type MonthChartRange,
+  type TrafficFilterRange,
+} from "@/lib/supabase/dashboard-analytics";
 
 export interface IntegrationStatusItem {
   id: string;
@@ -120,414 +116,25 @@ function mapSupabaseError<T>(
   }
 
   if (isMissingTableError(error)) {
+    logServerError(`admin.query.${tableLabel}.missing_relation`, error);
     return {
       data: fallbackData,
-      error: `Table "${tableLabel}" does not exist in your Supabase project yet.`,
-      schemaMissing: true,
+      error: "Unable to load this section right now. Please try again shortly.",
+      schemaMissing: false,
       unconfigured: false,
     };
   }
 
+  logServerError(`admin.query.${tableLabel}`, error);
+
   return {
     data: fallbackData,
-    error: error.message || `Failed to load ${tableLabel}.`,
+    error: "Something went wrong while loading this information. Please try again.",
     schemaMissing: false,
     unconfigured: false,
   };
 }
 
-export function normalizeDashboardRange(raw: string | undefined): DashboardTimeRange {
-  if (raw === "today" || raw === "7d" || raw === "30d" || raw === "all") {
-    return raw;
-  }
-  return "7d";
-}
-
-function formatUtcDayLabel(isoDay: string): string {
-  const [y, m, d] = isoDay.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(dt);
-}
-
-function formatUtcMonthLabel(isoMonth: string): string {
-  const [y, m] = isoMonth.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, 1));
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    year: "2-digit",
-    timeZone: "UTC",
-  }).format(dt);
-}
-
-function buildDayKeys(days: number, now: Date): string[] {
-  const keys: string[] = [];
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const dt = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() - offset,
-      ),
-    );
-    keys.push(dt.toISOString().slice(0, 10));
-  }
-  return keys;
-}
-
-export async function getAdminDashboardData(
-  requestedRange: DashboardTimeRange = "7d",
-): Promise<DashboardMetrics> {
-  const range = requestedRange;
-
-  if (!isSupabaseConfigured()) {
-    return {
-      range,
-      classesTotal: null,
-      classesActive: null,
-      testimonialsTotal: null,
-      testimonialsActive: null,
-      leadsTotal: null,
-      leadsInPeriod: null,
-      leadsNew: null,
-      studioTotal: null,
-      studioActive: null,
-      uniqueUsersInPeriod: null,
-      visitorSeries: [],
-      leadSeries: [],
-      visitorError: "Supabase environment variables are not configured yet.",
-      visitorSchemaMissing: false,
-      leadsError: "Supabase environment variables are not configured yet.",
-      leadsSchemaMissing: false,
-      recentLeads: [],
-      errors: ["Supabase environment variables are not configured yet."],
-      missingTables: [],
-    };
-  }
-
-  const { client } = await getAuthorizedAdminClient();
-  const errors: string[] = [];
-  const missingTables: string[] = [];
-
-  const now = new Date();
-  const todayUtc = now.toISOString().slice(0, 10);
-
-  let rangeStartIso: string | null = null;
-  let rangeStartDate: string | null = null;
-  if (range === "today") {
-    rangeStartDate = todayUtc;
-    rangeStartIso = `${todayUtc}T00:00:00.000Z`;
-  } else if (range === "7d") {
-    const dt = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6),
-    );
-    rangeStartDate = dt.toISOString().slice(0, 10);
-    rangeStartIso = dt.toISOString();
-  } else if (range === "30d") {
-    const dt = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29),
-    );
-    rangeStartDate = dt.toISOString().slice(0, 10);
-    rangeStartIso = dt.toISOString();
-  }
-
-  // Enforce 90-day privacy retention opportunistically on dashboard reads.
-  void Promise.resolve(client.rpc("purge_expired_visitor_analytics")).catch(
-    () => undefined,
-  );
-
-  const visitorQuery = client
-    .from("visitor_analytics")
-    .select("visitor_hash, visit_date, first_seen_at")
-    .order("first_seen_at", { ascending: true });
-
-  if (rangeStartDate) {
-    visitorQuery.gte("visit_date", rangeStartDate);
-  }
-
-  const [classesRes, testimonialsRes, allLeadsRes, studioRes, visitorRes] =
-    await Promise.all([
-      client.from("music_classes").select("id, is_active"),
-      client.from("testimonials").select("id, is_active"),
-      client
-        .from("leads")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      client.from("studio_items").select("id, is_active"),
-      visitorQuery,
-    ]);
-
-  let classesTotal: number | null = null;
-  let classesActive: number | null = null;
-  if (classesRes.error) {
-    if (isMissingTableError(classesRes.error)) missingTables.push("music_classes");
-    else errors.push(classesRes.error.message);
-  } else if (classesRes.data) {
-    classesTotal = classesRes.data.length;
-    classesActive = classesRes.data.filter((r) => r.is_active).length;
-  }
-
-  let testimonialsTotal: number | null = null;
-  let testimonialsActive: number | null = null;
-  if (testimonialsRes.error) {
-    if (isMissingTableError(testimonialsRes.error))
-      missingTables.push("testimonials");
-    else errors.push(testimonialsRes.error.message);
-  } else if (testimonialsRes.data) {
-    testimonialsTotal = testimonialsRes.data.length;
-    testimonialsActive = testimonialsRes.data.filter((r) => r.is_active).length;
-  }
-
-  let leadsTotal: number | null = null;
-  let leadsInPeriod: number | null = null;
-  let leadsNew: number | null = null;
-  let leadsError: string | null = null;
-  let leadsSchemaMissing = false;
-  let recentLeads: LeadRow[] = [];
-  let leadsInRangeRows: LeadRow[] = [];
-
-  if (allLeadsRes.error) {
-    if (isMissingTableError(allLeadsRes.error)) {
-      missingTables.push("leads");
-      leadsSchemaMissing = true;
-      leadsError = 'Table "leads" does not exist in your Supabase project yet.';
-    } else {
-      leadsError = allLeadsRes.error.message;
-      errors.push(allLeadsRes.error.message);
-    }
-  } else if (allLeadsRes.data) {
-    leadsTotal = allLeadsRes.data.length;
-    leadsNew = allLeadsRes.data.filter((r) => r.status === "new").length;
-    recentLeads = allLeadsRes.data.slice(0, 5);
-
-    leadsInRangeRows = rangeStartIso
-      ? allLeadsRes.data.filter((row) => row.created_at >= rangeStartIso)
-      : allLeadsRes.data;
-    leadsInPeriod = leadsInRangeRows.length;
-  }
-
-  let studioTotal: number | null = null;
-  let studioActive: number | null = null;
-  if (studioRes.error) {
-    if (isMissingTableError(studioRes.error)) missingTables.push("studio_items");
-    else errors.push(studioRes.error.message);
-  } else if (studioRes.data) {
-    studioTotal = studioRes.data.length;
-    studioActive = studioRes.data.filter((r) => r.is_active).length;
-  }
-
-  let uniqueUsersInPeriod: number | null = null;
-  let visitorError: string | null = null;
-  let visitorSchemaMissing = false;
-  const visitorRows = visitorRes.data ?? [];
-
-  if (visitorRes.error) {
-    if (isMissingTableError(visitorRes.error)) {
-      missingTables.push("visitor_analytics");
-      visitorSchemaMissing = true;
-      visitorError =
-        'Table "visitor_analytics" does not exist in your Supabase project yet.';
-    } else {
-      visitorError = visitorRes.error.message;
-      errors.push(visitorRes.error.message);
-    }
-  } else {
-    // Count each unique hashed IP strictly once within the selected reporting period.
-    const uniqueHashes = new Set<string>();
-    for (const row of visitorRows) {
-      if (row.visitor_hash) {
-        uniqueHashes.add(row.visitor_hash);
-      }
-    }
-    uniqueUsersInPeriod = uniqueHashes.size;
-  }
-
-  // Build synchronized time-series buckets for Visitor Activity & Leads Received
-  const visitorSeries: AnalyticsBucketPoint[] = [];
-  const leadSeries: AnalyticsBucketPoint[] = [];
-
-  if (range === "today") {
-    const hourVisitorSets = Array.from({ length: 24 }, () => new Set<string>());
-    const hourLeadCounts = Array.from({ length: 24 }, () => 0);
-
-    for (const row of visitorRows) {
-      const hour = new Date(row.first_seen_at).getUTCHours();
-      if (hour >= 0 && hour < 24 && row.visitor_hash) {
-        hourVisitorSets[hour].add(row.visitor_hash);
-      }
-    }
-
-    for (const lead of leadsInRangeRows) {
-      const hour = new Date(lead.created_at).getUTCHours();
-      if (hour >= 0 && hour < 24) {
-        hourLeadCounts[hour] += 1;
-      }
-    }
-
-    for (let h = 0; h < 24; h += 1) {
-      const label = `${String(h).padStart(2, "0")}:00`;
-      visitorSeries.push({
-        key: `h-${h}`,
-        label,
-        value: hourVisitorSets[h].size,
-      });
-      leadSeries.push({
-        key: `h-${h}`,
-        label,
-        value: hourLeadCounts[h],
-      });
-    }
-  } else if (range === "7d" || range === "30d") {
-    const dayKeys = buildDayKeys(range === "7d" ? 7 : 30, now);
-    const visitorSetsByDay = new Map<string, Set<string>>();
-    const leadCountsByDay = new Map<string, number>();
-
-    for (const key of dayKeys) {
-      visitorSetsByDay.set(key, new Set<string>());
-      leadCountsByDay.set(key, 0);
-    }
-
-    for (const row of visitorRows) {
-      const dayKey = row.visit_date.slice(0, 10);
-      visitorSetsByDay.get(dayKey)?.add(row.visitor_hash);
-    }
-
-    for (const lead of leadsInRangeRows) {
-      const dayKey = lead.created_at.slice(0, 10);
-      if (leadCountsByDay.has(dayKey)) {
-        leadCountsByDay.set(dayKey, (leadCountsByDay.get(dayKey) ?? 0) + 1);
-      }
-    }
-
-    for (const key of dayKeys) {
-      const label = formatUtcDayLabel(key);
-      visitorSeries.push({
-        key,
-        label,
-        value: visitorSetsByDay.get(key)?.size ?? 0,
-      });
-      leadSeries.push({
-        key,
-        label,
-        value: leadCountsByDay.get(key) ?? 0,
-      });
-    }
-  } else {
-    // All Time: group daily up to 30 days, otherwise group by UTC month
-    const allDates: string[] = [];
-    for (const row of visitorRows) allDates.push(row.visit_date.slice(0, 10));
-    for (const lead of leadsInRangeRows) allDates.push(lead.created_at.slice(0, 10));
-
-    allDates.sort();
-    const earliest = allDates[0] ?? todayUtc;
-    const earliestMs = Date.parse(`${earliest}T00:00:00.000Z`);
-    const todayMs = Date.parse(`${todayUtc}T00:00:00.000Z`);
-    const spanDays = Math.max(
-      1,
-      Math.round((todayMs - earliestMs) / (24 * 60 * 60 * 1000)) + 1,
-    );
-
-    if (spanDays <= 30) {
-      const dayKeys = buildDayKeys(Math.max(7, spanDays), now);
-      const visitorSetsByDay = new Map<string, Set<string>>();
-      const leadCountsByDay = new Map<string, number>();
-      for (const key of dayKeys) {
-        visitorSetsByDay.set(key, new Set<string>());
-        leadCountsByDay.set(key, 0);
-      }
-      for (const row of visitorRows) {
-        visitorSetsByDay.get(row.visit_date.slice(0, 10))?.add(row.visitor_hash);
-      }
-      for (const lead of leadsInRangeRows) {
-        const k = lead.created_at.slice(0, 10);
-        if (leadCountsByDay.has(k)) {
-          leadCountsByDay.set(k, (leadCountsByDay.get(k) ?? 0) + 1);
-        }
-      }
-      for (const key of dayKeys) {
-        const label = formatUtcDayLabel(key);
-        visitorSeries.push({
-          key,
-          label,
-          value: visitorSetsByDay.get(key)?.size ?? 0,
-        });
-        leadSeries.push({
-          key,
-          label,
-          value: leadCountsByDay.get(key) ?? 0,
-        });
-      }
-    } else {
-      const monthVisitorSets = new Map<string, Set<string>>();
-      const monthLeadCounts = new Map<string, number>();
-      const startDt = new Date(earliestMs);
-      const cursor = new Date(
-        Date.UTC(startDt.getUTCFullYear(), startDt.getUTCMonth(), 1),
-      );
-      const endMonth = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-      );
-
-      while (cursor <= endMonth) {
-        const mKey = cursor.toISOString().slice(0, 7);
-        monthVisitorSets.set(mKey, new Set<string>());
-        monthLeadCounts.set(mKey, 0);
-        cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-      }
-
-      for (const row of visitorRows) {
-        const mKey = row.visit_date.slice(0, 7);
-        monthVisitorSets.get(mKey)?.add(row.visitor_hash);
-      }
-      for (const lead of leadsInRangeRows) {
-        const mKey = lead.created_at.slice(0, 7);
-        if (monthLeadCounts.has(mKey)) {
-          monthLeadCounts.set(mKey, (monthLeadCounts.get(mKey) ?? 0) + 1);
-        }
-      }
-
-      for (const mKey of monthVisitorSets.keys()) {
-        const label = formatUtcMonthLabel(mKey);
-        visitorSeries.push({
-          key: mKey,
-          label,
-          value: monthVisitorSets.get(mKey)?.size ?? 0,
-        });
-        leadSeries.push({
-          key: mKey,
-          label,
-          value: monthLeadCounts.get(mKey) ?? 0,
-        });
-      }
-    }
-  }
-
-  return {
-    range,
-    classesTotal,
-    classesActive,
-    testimonialsTotal,
-    testimonialsActive,
-    leadsTotal,
-    leadsInPeriod,
-    leadsNew,
-    studioTotal,
-    studioActive,
-    uniqueUsersInPeriod,
-    visitorSeries: visitorError ? [] : visitorSeries,
-    leadSeries: leadsError ? [] : leadSeries,
-    visitorError,
-    visitorSchemaMissing,
-    leadsError,
-    leadsSchemaMissing,
-    recentLeads,
-    errors,
-    missingTables,
-  };
-}
 
 function normalizeMusicClassRow(row: Partial<MusicClassRow> & { id: string; name: string }): MusicClassRow {
   return {
@@ -689,26 +296,33 @@ export interface AdminLeadsPayload {
 function normalizeLeadRow(
   row: Partial<LeadRow> & {
     id: string;
-    name: string;
-    phone: string;
     email: string;
-    instrument: string;
-    preferred: string;
-    location: string;
     status: string;
     created_at: string;
   },
 ): LeadRow {
+  const inferredLeadSource =
+    row.lead_source === "link" || row.source === "link_capture"
+      ? "link"
+      : "form";
+
   return {
     id: row.id,
-    name: row.name,
-    phone: row.phone,
+    name: row.name?.trim() || null,
+    phone: row.phone?.trim() || null,
     email: row.email,
-    instrument: row.instrument,
-    preferred: row.preferred,
-    location: row.location,
+    instrument: row.instrument?.trim() || null,
+    preferred: row.preferred?.trim() || null,
+    location: row.location?.trim() || null,
     message: row.message ?? null,
     source: row.source ?? "contact_section",
+    lead_source: inferredLeadSource,
+    event_type:
+      row.event_type?.trim() ||
+      (inferredLeadSource === "form" ? row.instrument?.trim() || null : null),
+    event_name: row.event_name?.trim() || null,
+    event_date: row.event_date?.trim() || null,
+    destination_url: row.destination_url?.trim() || null,
     status: row.status,
     notes: row.notes ?? null,
     created_at: row.created_at,
@@ -774,7 +388,7 @@ export async function getAdminStudioItems(): Promise<AdminQueryResult<StudioItem
 
 export function getDefaultEditorialContent(): EditorialContentPayload {
   return {
-    heroEyebrow: "STUDIO & ONLINE · MUSIC CONSERVATORY",
+    heroEyebrow: "STUDIO & ONLINE Â· MUSIC CONSERVATORY",
     heroHeadlineLead: "Where Music Becomes",
     heroHeadlineAccent: "Your Language",
     heroDescription:
@@ -881,6 +495,48 @@ export async function getAdminSiteSettings(): Promise<
   return { data: data ?? null, error: null, schemaMissing: false, unconfigured: false };
 }
 
+export async function getAdminBranchLocations() {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  const { client } = await getAuthorizedAdminClient();
+  const { data, error } = await client
+    .from("site_content")
+    .select("content")
+    .eq("section_key", "branch_locations")
+    .maybeSingle();
+
+  if (error || !data?.content || typeof data.content !== "object" || Array.isArray(data.content)) {
+    return null;
+  }
+  const raw = (data.content as Record<string, unknown>).branches;
+  return Array.isArray(raw) ? raw : null;
+}
+
+export async function getAdminSocialLinks(): Promise<
+  AdminQueryResult<SocialLinkRow[]>
+> {
+  if (!isSupabaseConfigured()) {
+    return { data: [], error: null, schemaMissing: false, unconfigured: true };
+  }
+
+  const { client } = await getAuthorizedAdminClient();
+  const { data, error } = await client
+    .from("social_links")
+    .select("*")
+    .order("display_order", { ascending: true })
+    .order("created_at", { ascending: false });
+
+  if (error) return mapSupabaseError([], error, "social_links");
+  return {
+    data: data ?? [],
+    error: null,
+    schemaMissing: false,
+    unconfigured: false,
+  };
+}
+
 export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
   return [
     {
@@ -888,7 +544,7 @@ export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
       label: "Supabase Project & Auth",
       configured: Boolean(
         process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
       ),
       detail: "Uses NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY",
     },
@@ -903,7 +559,7 @@ export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
       label: "Cloudflare Turnstile",
       configured: Boolean(
         process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() &&
-          process.env.TURNSTILE_SECRET_KEY?.trim(),
+        process.env.TURNSTILE_SECRET_KEY?.trim(),
       ),
       detail: "Invisible spam protection on contact enquiries",
     },
@@ -912,7 +568,7 @@ export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
       label: "Upstash Redis Rate Limit",
       configured: Boolean(
         process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-          process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+        process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
       ),
       detail: "Enforces 3 lead requests per IP per hour",
     },
@@ -921,8 +577,8 @@ export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
       label: "Resend Email Alerts",
       configured: Boolean(
         process.env.RESEND_API_KEY?.trim() &&
-          process.env.RESEND_FROM_EMAIL?.trim() &&
-          process.env.OWNER_EMAIL?.trim(),
+        process.env.RESEND_FROM_EMAIL?.trim() &&
+        process.env.OWNER_EMAIL?.trim(),
       ),
       detail: "Delivers instant enquiry notifications to the academy owner",
     },
@@ -933,4 +589,384 @@ export function getServerIntegrationStatuses(): IntegrationStatusItem[] {
       detail: "Protects POST /api/revalidate cache-purge webhook",
     },
   ];
+}
+
+export interface AdminCmsSectionRecord<T> {
+  sectionKey: CmsSectionKey;
+  hasDbRow: boolean;
+  isPublished: boolean;
+  updatedAt: string | null;
+  content: T;
+}
+
+export interface AdminCmsWorkspaceData {
+  unconfigured: boolean;
+  siteContentError: string | null;
+  siteContentSchemaMissing: boolean;
+  studioItems: StudioItemRow[];
+  studioError: string | null;
+  studioSchemaMissing: boolean;
+  mediaLibrary: MediaLibraryRow[];
+  mediaError: string | null;
+  mediaSchemaMissing: boolean;
+  galleryItems: GalleryItemRow[];
+  galleryError: string | null;
+  gallerySchemaMissing: boolean;
+  sections: {
+    homepage: AdminCmsSectionRecord<CmsHomepageContent>;
+    about_us: AdminCmsSectionRecord<CmsAboutContent>;
+    our_story: AdminCmsSectionRecord<CmsStoryContent>;
+    classes_studio: AdminCmsSectionRecord<CmsClassesStudioContent>;
+    footer: AdminCmsSectionRecord<CmsFooterContent>;
+  };
+}
+
+function mergeCmsContentRecord<T extends object>(
+  defaults: T,
+  raw: Json | undefined,
+): T {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return defaults;
+  }
+  return { ...defaults, ...(raw as Partial<T>) };
+}
+
+export async function getAdminCmsWorkspaceData(): Promise<AdminCmsWorkspaceData> {
+  const defaults = getDefaultCmsBundle();
+
+  const buildDefaultSections = (): AdminCmsWorkspaceData["sections"] => ({
+    homepage: {
+      sectionKey: "homepage",
+      hasDbRow: false,
+      isPublished: false,
+      updatedAt: null,
+      content: defaults.homepage,
+    },
+    about_us: {
+      sectionKey: "about_us",
+      hasDbRow: false,
+      isPublished: false,
+      updatedAt: null,
+      content: defaults.about,
+    },
+    our_story: {
+      sectionKey: "our_story",
+      hasDbRow: false,
+      isPublished: false,
+      updatedAt: null,
+      content: defaults.story,
+    },
+    classes_studio: {
+      sectionKey: "classes_studio",
+      hasDbRow: false,
+      isPublished: false,
+      updatedAt: null,
+      content: defaults.classesStudio,
+    },
+    footer: {
+      sectionKey: "footer",
+      hasDbRow: false,
+      isPublished: false,
+      updatedAt: null,
+      content: defaults.footer,
+    },
+  });
+
+  if (!isSupabaseConfigured()) {
+    return {
+      unconfigured: true,
+      siteContentError: null,
+      siteContentSchemaMissing: false,
+      studioItems: [],
+      studioError: null,
+      studioSchemaMissing: false,
+      mediaLibrary: [],
+      mediaError: null,
+      mediaSchemaMissing: false,
+      galleryItems: [],
+      galleryError: null,
+      gallerySchemaMissing: false,
+      sections: buildDefaultSections(),
+    };
+  }
+
+  const { client } = await getAuthorizedAdminClient();
+  const [contentRes, studioRes, mediaRes, galleryRes] = await Promise.all([
+    client.from("site_content").select("*"),
+    client
+      .from("studio_items")
+      .select("*")
+      .order("display_order", { ascending: true }),
+    client
+      .from("media_library")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    client
+      .from("gallery_items")
+      .select("*")
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const sections = buildDefaultSections();
+  let siteContentError: string | null = null;
+  let siteContentSchemaMissing = false;
+
+  if (contentRes.error) {
+    siteContentSchemaMissing = isMissingTableError(contentRes.error);
+    if (!siteContentSchemaMissing) {
+      logServerError("admin.cms.site_content", contentRes.error);
+    }
+    siteContentError = siteContentSchemaMissing
+      ? 'Table "site_content" does not exist in your Supabase project yet.'
+      : "Something went wrong while loading website content.";
+  } else {
+    const byKey = new Map<string, SiteContentRow>();
+    for (const row of contentRes.data ?? []) {
+      byKey.set(row.section_key, row);
+    }
+
+    const legacy = byKey.get("editorial_home");
+    const legacyParsed = parseEditorialJson(legacy?.content);
+
+    const homeRow = byKey.get("homepage");
+    if (homeRow) {
+      sections.homepage = {
+        sectionKey: "homepage",
+        hasDbRow: true,
+        isPublished: homeRow.is_published,
+        updatedAt: homeRow.updated_at,
+        content: mergeCmsContentRecord(defaults.homepage, homeRow.content),
+      };
+    } else if (legacyParsed && legacy) {
+      sections.homepage = {
+        sectionKey: "homepage",
+        hasDbRow: true,
+        isPublished: legacy.is_published,
+        updatedAt: legacy.updated_at,
+        content: {
+          ...defaults.homepage,
+          eyebrow: legacyParsed.heroEyebrow,
+          headlineLine1: legacyParsed.heroHeadlineLead,
+          headlineAccent: legacyParsed.heroHeadlineAccent,
+          description: legacyParsed.heroDescription,
+        },
+      };
+    }
+
+    const aboutRow = byKey.get("about_us");
+    if (aboutRow) {
+      sections.about_us = {
+        sectionKey: "about_us",
+        hasDbRow: true,
+        isPublished: aboutRow.is_published,
+        updatedAt: aboutRow.updated_at,
+        content: mergeCmsContentRecord(defaults.about, aboutRow.content),
+      };
+    } else if (legacyParsed && legacy) {
+      sections.about_us = {
+        sectionKey: "about_us",
+        hasDbRow: true,
+        isPublished: legacy.is_published,
+        updatedAt: legacy.updated_at,
+        content: {
+          ...defaults.about,
+          eyebrow: legacyParsed.aboutEyebrow,
+          headingLine1: legacyParsed.aboutHeading,
+          paragraphs: [
+            legacyParsed.aboutDescription,
+            ...defaults.about.paragraphs.slice(1),
+          ],
+        },
+      };
+    }
+
+    const storyRow = byKey.get("our_story");
+    if (storyRow) {
+      sections.our_story = {
+        sectionKey: "our_story",
+        hasDbRow: true,
+        isPublished: storyRow.is_published,
+        updatedAt: storyRow.updated_at,
+        content: mergeCmsContentRecord(defaults.story, storyRow.content),
+      };
+    } else if (legacyParsed && legacy) {
+      sections.our_story = {
+        sectionKey: "our_story",
+        hasDbRow: true,
+        isPublished: legacy.is_published,
+        updatedAt: legacy.updated_at,
+        content: {
+          ...defaults.story,
+          intro: legacyParsed.storyIntro,
+          milestones: legacyParsed.milestones,
+        },
+      };
+    }
+
+    const csRow = byKey.get("classes_studio");
+    if (csRow) {
+      sections.classes_studio = {
+        sectionKey: "classes_studio",
+        hasDbRow: true,
+        isPublished: csRow.is_published,
+        updatedAt: csRow.updated_at,
+        content: mergeCmsContentRecord(defaults.classesStudio, csRow.content),
+      };
+    }
+
+    const footerRow = byKey.get("footer");
+    if (footerRow) {
+      sections.footer = {
+        sectionKey: "footer",
+        hasDbRow: true,
+        isPublished: footerRow.is_published,
+        updatedAt: footerRow.updated_at,
+        content: mergeCmsContentRecord(defaults.footer, footerRow.content),
+      };
+    }
+  }
+
+  const studioMapped = studioRes.error
+    ? mapSupabaseError<StudioItemRow[]>([], studioRes.error, "studio_items")
+    : null;
+  const mediaMapped = mediaRes.error
+    ? mapSupabaseError<MediaLibraryRow[]>([], mediaRes.error, "media_library")
+    : null;
+  const galleryMapped = galleryRes.error
+    ? mapSupabaseError<GalleryItemRow[]>([], galleryRes.error, "gallery_items")
+    : null;
+
+  return {
+    unconfigured: false,
+    siteContentError,
+    siteContentSchemaMissing,
+    studioItems: studioRes.error ? [] : (studioRes.data ?? []),
+    studioError: studioMapped?.error ?? null,
+    studioSchemaMissing: studioMapped?.schemaMissing ?? false,
+    mediaLibrary: mediaRes.error ? [] : (mediaRes.data ?? []),
+    mediaError: mediaMapped?.error ?? null,
+    mediaSchemaMissing: mediaMapped?.schemaMissing ?? false,
+    galleryItems: galleryRes.error ? [] : (galleryRes.data ?? []),
+    galleryError: galleryMapped?.error ?? null,
+    gallerySchemaMissing: galleryMapped?.schemaMissing ?? false,
+    sections,
+  };
+}
+
+export interface AdminClassManagementWorkspaceData {
+  unconfigured: boolean;
+  performances: GalleryItemRow[];
+  performancesError: string | null;
+  performancesSchemaMissing: boolean;
+  events: StudioItemRow[];
+  eventsError: string | null;
+  eventsSchemaMissing: boolean;
+  mediaLibrary: MediaLibraryRow[];
+  mediaError: string | null;
+  mediaSchemaMissing: boolean;
+  extendedColumnsMissing: boolean;
+}
+
+function normalizeAdminStudioRow(row: StudioItemRow): StudioItemRow {
+  const legacyThumb = row.thumbnail_url?.trim() || null;
+  const images = Array.isArray(row.images)
+    ? row.images.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+    : legacyThumb
+      ? [legacyThumb]
+      : [];
+  const videos = Array.isArray(row.videos)
+    ? row.videos.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+    : [];
+  const bulletPoints = Array.isArray(row.bullet_points)
+    ? row.bullet_points.filter(
+      (s): s is string => typeof s === "string" && s.trim().length > 0,
+    )
+    : [];
+
+  return {
+    ...row,
+    bullet_points: bulletPoints,
+    images,
+    videos,
+    thumbnail_url: images[0] ?? legacyThumb,
+  };
+}
+
+function normalizeAdminGalleryRow(row: GalleryItemRow): GalleryItemRow {
+  return {
+    ...row,
+    subheading: typeof row.subheading === "string" ? row.subheading : null,
+  };
+}
+
+export async function getAdminClassManagementData(): Promise<AdminClassManagementWorkspaceData> {
+  if (!isSupabaseConfigured()) {
+    return {
+      unconfigured: true,
+      performances: [],
+      performancesError: null,
+      performancesSchemaMissing: false,
+      events: [],
+      eventsError: null,
+      eventsSchemaMissing: false,
+      mediaLibrary: [],
+      mediaError: null,
+      mediaSchemaMissing: false,
+      extendedColumnsMissing: false,
+    };
+  }
+
+  const { client } = await getAuthorizedAdminClient();
+  const [galleryRes, studioRes, mediaRes] = await Promise.all([
+    client
+      .from("gallery_items")
+      .select("*")
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: false }),
+    client
+      .from("studio_items")
+      .select("*")
+      .order("display_order", { ascending: true }),
+    client
+      .from("media_library")
+      .select("*")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const galleryMapped = galleryRes.error
+    ? mapSupabaseError<GalleryItemRow[]>([], galleryRes.error, "gallery_items")
+    : null;
+  const studioMapped = studioRes.error
+    ? mapSupabaseError<StudioItemRow[]>([], studioRes.error, "studio_items")
+    : null;
+  const mediaMapped = mediaRes.error
+    ? mapSupabaseError<MediaLibraryRow[]>([], mediaRes.error, "media_library")
+    : null;
+
+  const rawPerformances = galleryRes.error ? [] : (galleryRes.data ?? []);
+  const rawEvents = studioRes.error ? [] : (studioRes.data ?? []);
+
+  const missingPerfSubheading =
+    rawPerformances.length > 0 &&
+    !Object.prototype.hasOwnProperty.call(rawPerformances[0], "subheading");
+  const missingEventCols =
+    rawEvents.length > 0 &&
+    (!Object.prototype.hasOwnProperty.call(rawEvents[0], "bullet_points") ||
+      !Object.prototype.hasOwnProperty.call(rawEvents[0], "images") ||
+      !Object.prototype.hasOwnProperty.call(rawEvents[0], "videos"));
+
+  return {
+    unconfigured: false,
+    performances: rawPerformances.map(normalizeAdminGalleryRow),
+    performancesError: galleryMapped?.error ?? null,
+    performancesSchemaMissing: galleryMapped?.schemaMissing ?? false,
+    events: rawEvents.map(normalizeAdminStudioRow),
+    eventsError: studioMapped?.error ?? null,
+    eventsSchemaMissing: studioMapped?.schemaMissing ?? false,
+    mediaLibrary: mediaRes.error ? [] : (mediaRes.data ?? []),
+    mediaError: mediaMapped?.error ?? null,
+    mediaSchemaMissing: mediaMapped?.schemaMissing ?? false,
+    extendedColumnsMissing: missingPerfSubheading || missingEventCols,
+  };
 }

@@ -127,7 +127,6 @@ async function uploadAvatarToStorage(file: File): Promise<string> {
 
 export function TestimonialsManager({
   initialTestimonials,
-  extendedSchemaMissing,
   initialError,
   schemaMissing,
   unconfigured,
@@ -136,6 +135,7 @@ export function TestimonialsManager({
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [instrumentFilter, setInstrumentFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<
     "all" | "published" | "unpublished"
   >("all");
@@ -166,12 +166,26 @@ export function TestimonialsManager({
   );
   const unpublishedCount = totalCount - publishedCount;
 
+  const instrumentFilterOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of initialTestimonials) {
+      const inst = item.instrument?.trim();
+      if (inst) set.add(inst);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [initialTestimonials]);
+
   const filteredTestimonials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const filtered = initialTestimonials.filter((item) => {
       if (statusFilter === "published" && !item.is_active) return false;
       if (statusFilter === "unpublished" && item.is_active) return false;
+
+      if (instrumentFilter !== "all") {
+        const inst = item.instrument?.trim() || "Unassigned";
+        if (inst !== instrumentFilter) return false;
+      }
 
       if (!q) return true;
       return (
@@ -194,7 +208,13 @@ export function TestimonialsManager({
       if (timeA !== timeB) return timeA - timeB;
       return a.display_order - b.display_order;
     });
-  }, [initialTestimonials, searchQuery, statusFilter, sortOrder]);
+  }, [
+    initialTestimonials,
+    searchQuery,
+    instrumentFilter,
+    statusFilter,
+    sortOrder,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -382,7 +402,7 @@ export function TestimonialsManager({
   return (
     <div className="space-y-7">
       <AdminPageHeader
-        eyebrow="Student Voices · testimonials"
+        eyebrow="Student Voices"
         title="Testimonials Management"
         description="Curate, preview, publish, and organize student and parent testimonials displayed in the Samson homepage carousel."
         actions={
@@ -400,14 +420,9 @@ export function TestimonialsManager({
       />
 
       {initialError ? (
-        <ErrorBanner message={initialError} schemaMissing={schemaMissing} />
-      ) : null}
-
-      {extendedSchemaMissing ? (
         <ErrorBanner
-          schemaMissing
-          title="Migration Recommended for Relationship & Profile Image"
-          message="Run `supabase/migrations/006_testimonials_management.sql` in your Supabase SQL Editor to enable `relationship` and `avatar_url` profile image fields."
+          message={initialError}
+          onRetry={() => router.refresh()}
         />
       ) : null}
 
@@ -417,7 +432,7 @@ export function TestimonialsManager({
           <StatCard
             label="Total Testimonials"
             value={unconfigured || schemaMissing ? null : totalCount}
-            sublabel="Stored in testimonials table"
+            sublabel="Total reviews recorded"
             icon={Quote}
           />
           <StatCard
@@ -435,21 +450,46 @@ export function TestimonialsManager({
         </div>
       </section>
 
-      {/* Search, Publication Filter & Sort */}
+      {/* Search, Instrument Filter, Publication Filter & Sort */}
       <div className="surface-card p-4 space-y-3.5">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-8">
+          <div className="md:col-span-5">
             <Input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by student/parent name or instrument..."
-              aria-label="Search testimonials by student or parent name or instrument"
+              placeholder="Search by student or parent name..."
+              aria-label="Search testimonials by student or parent name"
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
 
           <div className="md:col-span-4">
+            <label
+              htmlFor="testimonial-instrument-filter"
+              className="sr-only"
+            >
+              Filter testimonials by instrument
+            </label>
+            <select
+              id="testimonial-instrument-filter"
+              value={instrumentFilter}
+              onChange={(e) => setInstrumentFilter(e.target.value)}
+              className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
+            >
+              <option value="all">All Instruments</option>
+              {instrumentFilterOptions.map((inst) => (
+                <option key={inst} value={inst}>
+                  {inst}
+                </option>
+              ))}
+              {initialTestimonials.some((t) => !t.instrument?.trim()) ? (
+                <option value="Unassigned">Unassigned</option>
+              ) : null}
+            </select>
+          </div>
+
+          <div className="md:col-span-3">
             <label htmlFor="testimonial-sort" className="sr-only">
               Sort testimonials
             </label>
@@ -529,24 +569,24 @@ export function TestimonialsManager({
         </div>
       </div>
 
-      {/* Empty State or Table / Cards */}
-      {filteredTestimonials.length === 0 ? (
+      {/* Empty State or Table / Cards (never masquerade load errors as empty) */}
+      {initialError && initialTestimonials.length === 0 ? null : filteredTestimonials.length === 0 ? (
         <EmptyState
           icon={Quote}
           title={
             initialTestimonials.length === 0
-              ? "No testimonials stored in Supabase yet"
-              : "No matching testimonials"
+              ? "Student stories will appear here soon."
+              : "No results found."
           }
           description={
             initialTestimonials.length === 0
-              ? "Add your first verified student or parent testimonial to showcase real voices on the Samson homepage."
-              : "Try clearing the search input or changing the publication status filter."
+              ? "Add your first verified student or parent testimonial to showcase real voices on the homepage."
+              : "Try adjusting your search or filters."
           }
           action={
             initialTestimonials.length === 0 &&
-            !unconfigured &&
-            !schemaMissing ? (
+              !unconfigured &&
+              !schemaMissing ? (
               <Button
                 type="button"
                 variant="primary"
@@ -555,6 +595,19 @@ export function TestimonialsManager({
                 onClick={openCreateModal}
               >
                 Add First Testimonial
+              </Button>
+            ) : initialTestimonials.length > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setInstrumentFilter("all");
+                  setStatusFilter("all");
+                }}
+              >
+                Reset Filters
               </Button>
             ) : null
           }
@@ -753,8 +806,9 @@ export function TestimonialsManager({
                     <button
                       type="button"
                       onClick={() => openRowPreview(item)}
+                      title="Preview on website"
                       aria-label={`Preview testimonial from ${item.author_label}`}
-                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige"
                     >
                       <MonitorPlay aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
@@ -762,12 +816,13 @@ export function TestimonialsManager({
                       type="button"
                       disabled={isPending}
                       onClick={() => handleToggle(item)}
+                      title={item.is_active ? "Unpublish" : "Publish"}
                       aria-label={
                         item.is_active
                           ? `Unpublish testimonial from ${item.author_label}`
                           : `Publish testimonial from ${item.author_label}`
                       }
-                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige disabled:opacity-50"
                     >
                       {item.is_active ? (
                         <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />
@@ -779,8 +834,9 @@ export function TestimonialsManager({
                       type="button"
                       disabled={isPending}
                       onClick={() => openEditModal(item)}
+                      title="Edit testimonial"
                       aria-label={`Edit testimonial from ${item.author_label}`}
-                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy hover:bg-beige"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-deep-navy transition-colors hover:border-tan hover:bg-beige disabled:opacity-50"
                     >
                       <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
@@ -788,8 +844,9 @@ export function TestimonialsManager({
                       type="button"
                       disabled={isPending}
                       onClick={() => setDeleteTarget(item)}
+                      title="Delete testimonial"
                       aria-label={`Delete testimonial from ${item.author_label}`}
-                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error hover:bg-error/10"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] border border-sand bg-surface-elevated text-error transition-colors hover:border-error/45 hover:bg-error/10 disabled:opacity-50"
                     >
                       <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
@@ -926,7 +983,7 @@ export function TestimonialsManager({
                   setFormState((prev) => ({ ...prev, quote: e.target.value }))
                 }
                 placeholder="Write the student or parent testimonial..."
-                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
+                className="w-full rounded-[10px] border border-sand bg-surface-elevated px-3.5 py-2.5 text-sm text-deep-navy placeholder:text-muted/85 focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/15"
               />
             </div>
 

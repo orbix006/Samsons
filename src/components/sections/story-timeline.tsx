@@ -65,7 +65,18 @@ function TimelineItem({
             src={milestone.image.src}
             alt={milestone.image.alt}
             fill
+            unoptimized={
+              !milestone.image.src.startsWith("/") &&
+              !milestone.image.src.includes(
+                ".supabase.co/storage/v1/object/public/",
+              )
+            }
             sizes="(min-width: 1024px) 38vw, 88vw"
+            style={
+              milestone.image.objectPosition
+                ? { objectPosition: milestone.image.objectPosition }
+                : undefined
+            }
             className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
         </div>

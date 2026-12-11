@@ -4,11 +4,14 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { motion, useReducedMotion } from "framer-motion";
 import { Menu } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AcademyLogo } from "@/components/auth/academy-logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { SocialPlatformIcon } from "@/components/ui/social-platform-icon";
 import { siteConfig, type NavItem } from "@/lib/config/site";
+import type { PublicSocialLinkRecord } from "@/lib/supabase/queries";
 import { cn } from "@/lib/utils/cn";
 
 const MobileNavDrawer = dynamic(
@@ -21,9 +24,25 @@ const MobileNavDrawer = dynamic(
 
 export interface SiteHeaderProps {
   authSlot?: ReactNode;
+  socialLinks?: readonly PublicSocialLinkRecord[];
+  branding?: {
+    academyName?: string;
+    logoUrl?: string | null;
+  };
+  contactQuick?: {
+    phone?: string;
+    altPhone?: string;
+    whatsappNumber?: string;
+    whatsappGreeting?: string;
+  };
 }
 
-export function SiteHeader({ authSlot }: SiteHeaderProps) {
+export function SiteHeader({
+  authSlot,
+  socialLinks = [],
+  branding,
+  contactQuick,
+}: SiteHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
@@ -156,13 +175,15 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
             : "border-b border-transparent bg-transparent",
         )}
       >
-        <div className="container-academy grid h-20 grid-cols-2 items-center lg:grid-cols-[1fr_auto_1fr]">
+        <div className="container-academy flex h-20 items-center justify-between gap-3">
           {/* Left: Academy Logo */}
-          <div className="justify-self-start">
+          <div className="shrink-0">
             <AcademyLogo
               tone="auto"
               variant="compact"
               priority
+              customLogoSrc={branding?.logoUrl}
+              customAlt={branding?.academyName}
               onClick={handleLogoClick}
             />
           </div>
@@ -170,7 +191,7 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
           {/* Centre: Desktop Navigation */}
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center justify-center gap-1 lg:flex"
+            className="hidden items-center justify-center gap-0.5 lg:flex xl:gap-1"
           >
             {siteConfig.navItems.map((item) => {
               const isActive = visibleActiveSection === item.sectionId;
@@ -184,7 +205,7 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
                   }}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "relative whitespace-nowrap px-3.5 py-2 text-sm font-medium transition-colors duration-200 focus-visible:rounded-md",
+                    "relative whitespace-nowrap px-2 py-2 text-[13px] font-medium transition-colors duration-200 focus-visible:rounded-md xl:px-2.5 2xl:px-3 2xl:text-sm",
                     isActive
                       ? "text-deep-navy"
                       : "text-muted hover:text-deep-navy",
@@ -198,12 +219,12 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
                         prefersReducedMotion
                           ? { duration: 0 }
                           : {
-                              type: "spring",
-                              stiffness: 380,
-                              damping: 32,
-                            }
+                            type: "spring",
+                            stiffness: 380,
+                            damping: 32,
+                          }
                       }
-                      className="absolute inset-x-3.5 bottom-0.5 h-[1.5px] rounded-full bg-tan transition-colors duration-300 motion-reduce:transition-none"
+                      className="absolute inset-x-2 bottom-0.5 h-[1.5px] rounded-full bg-tan transition-colors duration-300 motion-reduce:transition-none xl:inset-x-2.5"
                     />
                   ) : null}
                 </a>
@@ -211,8 +232,46 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
             })}
           </nav>
 
-          {/* Right: Theme Toggle + Auth Icon + Mobile Hamburger */}
-          <div className="flex items-center justify-self-end gap-2 sm:gap-2.5">
+          {/* Right: Primary CTA + Social Icons + Theme Toggle + Auth Icon + Mobile Hamburger */}
+          <div className="flex shrink-0 items-center gap-2">
+            {socialLinks.length > 0 ? (
+              <div className="mr-0.5 hidden items-center gap-1.5 2xl:flex">
+                {socialLinks.slice(0, 3).map((social) => (
+                  <a
+                    key={social.id}
+                    href={social.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={social.label}
+                    title={social.label}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-navy/25 bg-transparent text-deep-navy transition-colors duration-200 hover:border-tan hover:bg-tan/15 hover:text-brown focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+                  >
+                    <SocialPlatformIcon
+                      platform={social.platform}
+                      className="h-3.5 w-3.5"
+                    />
+                  </a>
+                ))}
+              </div>
+            ) : null}
+
+            <Link
+              href="/#contact"
+              onClick={(event) => {
+                if (isHomePage) {
+                  event.preventDefault();
+                }
+                handleNavigate({
+                  label: "Contact Us",
+                  href: "/#contact",
+                  sectionId: "contact",
+                });
+              }}
+              className="hidden whitespace-nowrap rounded-full bg-navy px-3.5 py-2 text-xs font-medium tracking-wide text-cream shadow-soft transition-colors duration-200 hover:bg-deep-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy md:inline-flex xl:px-4"
+            >
+              Begin Your Musical Journey
+            </Link>
+
             <ThemeToggle />
             {authSlot}
 
@@ -240,6 +299,9 @@ export function SiteHeader({ authSlot }: SiteHeaderProps) {
           navItems={siteConfig.navItems}
           activeSection={visibleActiveSection}
           onNavigate={handleNavigate}
+          socialLinks={socialLinks}
+          branding={branding}
+          contactQuick={contactQuick}
         />
       ) : null}
     </>

@@ -17,7 +17,8 @@ export function AuthHeroPanel() {
         src="/images/hero/auth-conservatory.jpg"
         alt="Sunlit music academy recital room with a grand piano and cello"
         fill
-        priority
+        loading="eager"
+        fetchPriority="high"
         quality={75}
         sizes="(min-width: 1024px) 50vw, 100vw"
         className="object-cover object-center"

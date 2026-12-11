@@ -48,9 +48,21 @@ export function SectionHeading({
         {title}
       </HeadingTag>
       {description ? (
-        <p className="text-base sm:text-[1.0625rem] leading-relaxed text-muted">
-          {description}
-        </p>
+        typeof description === "string" && description.includes("\n\n") ? (
+          <div className="space-y-3 text-base sm:text-[1.0625rem] leading-relaxed text-muted">
+            {description
+              .split(/\n\n+/)
+              .map((part) => part.trim())
+              .filter(Boolean)
+              .map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
+          </div>
+        ) : (
+          <p className="text-base sm:text-[1.0625rem] leading-relaxed text-muted">
+            {description}
+          </p>
+        )
       ) : null}
     </div>
   );

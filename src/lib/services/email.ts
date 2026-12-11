@@ -7,8 +7,10 @@ if (typeof window !== "undefined") {
   );
 }
 
-export interface OwnerEnquiryEmailPayload extends ContactFormValues {
-  source: "contact_section" | "popup";
+export interface OwnerEnquiryEmailPayload extends Partial<ContactFormValues> {
+  email: string;
+  source: "contact_section" | "popup" | "event_inquiry" | "link_capture";
+  destinationUrl?: string | null;
   leadId?: string;
 }
 
@@ -30,19 +32,47 @@ function escapeHtml(value: string): string {
 
 function buildOwnerEnquiryHtml(payload: OwnerEnquiryEmailPayload): string {
   const preferredLabel =
-    payload.preferred === "offline" ? "Offline (In Studio)" : "Online";
+    payload.preferred === "offline"
+      ? "Offline (In Studio)"
+      : payload.preferred === "online"
+        ? "Online"
+        : "Not Specified";
   const sourceLabel =
-    payload.source === "popup" ? "Enquiry Popup" : "Website Contact Section";
+    payload.source === "popup"
+      ? "Popup Form"
+      : payload.source === "event_inquiry"
+        ? "Event Inquiry Form"
+        : payload.source === "link_capture"
+          ? "Tracked Booking Link"
+          : "Website Contact Form";
 
   const rows: Array<[string, string]> = [
-    ["Name", payload.name],
-    ["Phone", payload.phone],
+    ["Name", payload.name || "Not Provided"],
+    ["Phone", payload.phone || "Not Provided"],
     ["Email", payload.email],
-    ["Instrument", payload.instrument],
-    ["Preferred Mode", preferredLabel],
-    ["Location", payload.location],
+    ...(payload.eventType
+      ? ([["Event / Interest Type", payload.eventType]] as Array<[string, string]>)
+      : []),
+    ...(payload.eventName
+      ? ([["Event Name", payload.eventName]] as Array<[string, string]>)
+      : []),
+    ...(payload.eventDate
+      ? ([["Preferred Event Date", payload.eventDate]] as Array<[string, string]>)
+      : []),
+    ...(payload.instrument
+      ? ([["Instrument", payload.instrument]] as Array<[string, string]>)
+      : []),
+    ...(payload.preferred
+      ? ([["Preferred Mode", preferredLabel]] as Array<[string, string]>)
+      : []),
+    ...(payload.location
+      ? ([["Location", payload.location]] as Array<[string, string]>)
+      : []),
     ...(payload.message?.trim()
       ? ([["Message", payload.message.trim()]] as Array<[string, string]>)
+      : []),
+    ...(payload.destinationUrl
+      ? ([["Destination URL", payload.destinationUrl]] as Array<[string, string]>)
       : []),
     ["Source", sourceLabel],
   ];
@@ -58,12 +88,15 @@ function buildOwnerEnquiryHtml(payload: OwnerEnquiryEmailPayload): string {
     )
     .join("");
 
+  const subjectSubject = payload.eventName || payload.eventType || payload.instrument || "Website Lead";
+  const displayName = payload.name || payload.email;
+
   return `
     <div style="background:#FAF6EE;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#0C1629;">
       <div style="max-width:600px;margin:0 auto;background:#FFFDF9;border:1px solid #E2D5BC;border-radius:14px;overflow:hidden;">
         <div style="background:#0C1629;padding:24px 28px;color:#FAF6EE;">
-          <p style="margin:0;font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#B08968;">New Music Academy Enquiry</p>
-          <h1 style="margin:8px 0 0;font-family:Georgia,serif;font-size:24px;font-weight:600;color:#FAF6EE;">${escapeHtml(payload.name)} &mdash; ${escapeHtml(payload.instrument)}</h1>
+          <p style="margin:0;font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#B08968;">New Music Academy Lead</p>
+          <h1 style="margin:8px 0 0;font-family:Georgia,serif;font-size:24px;font-weight:600;color:#FAF6EE;">${escapeHtml(displayName)} &mdash; ${escapeHtml(subjectSubject)}</h1>
         </div>
         <div style="padding:24px 28px;">
           <table style="width:100%;border-collapse:collapse;">
@@ -103,12 +136,13 @@ export async function sendOwnerEnquiryNotification(
 
   try {
     const resend = new Resend(apiKey);
+    const subjectTopic = payload.eventName || payload.eventType || payload.instrument || "Lead";
     const { data, error } = await resend.emails.send(
       {
         from: fromEmail,
         to: ownerEmail,
         replyTo: payload.email,
-        subject: `New Enquiry: ${payload.name} (${payload.instrument})`,
+        subject: `New Lead: ${payload.name || payload.email} (${subjectTopic})`,
         html: buildOwnerEnquiryHtml(payload),
       },
       payload.leadId

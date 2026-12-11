@@ -28,22 +28,22 @@ const PHILOSOPHY_PILLARS: readonly PhilosophyPillarItem[] = [
   {
     number: "01",
     title: "PASSION",
-    quote: "Love for music comes before perfection.",
+    quote: "Learning with genuine love and enthusiasm for music.",
   },
   {
     number: "02",
     title: "DISCIPLINE",
-    quote: "Small daily practice builds real mastery.",
+    quote: "Growing through consistency, patience and practice.",
   },
   {
     number: "03",
     title: "CREATIVITY",
-    quote: "Every student is encouraged to find their own sound.",
+    quote: "Finding your own musical identity and expressing yourself.",
   },
   {
     number: "04",
     title: "COMMUNITY",
-    quote: "We grow together through shared stages and shared stories.",
+    quote: "Growing, learning and creating music together.",
   },
 ] as const;
 
@@ -68,10 +68,10 @@ export function CorePhilosophySection() {
           <SectionHeading
             as="h2"
             align="center"
-            eyebrow="OUR CORE PHILOSOPHY"
+            eyebrow="OUR CORE VALUES"
             title={
               <span id="core-philosophy-heading">
-                Music Is Learned With{" "}
+                Guided by Purpose &amp;{" "}
                 <span className="italic font-medium text-brown">Heart</span>
               </span>
             }
